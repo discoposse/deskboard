@@ -303,15 +303,13 @@ class TimezoneTests(unittest.TestCase):
 
 class ScrubTests(unittest.TestCase):
 
-    # Tokens are split so this file does not contain the forbidden strings.
+    # Private terms come from the environment so the repo never stores them.
+    # Set DESKBOARD_SCRUB_TERMS to a comma separated list to run this check.
     FORBIDDEN = [
-        "nous" + "nuc16",
-        "taild" + "713f5",
-        "disco" + "posse",
-        "100.79." + "241.116",
-        "10.0.0." + "180",
+        t.strip() for t in os.environ.get("DESKBOARD_SCRUB_TERMS", "").split(",") if t.strip()
     ]
 
+    @unittest.skipUnless(os.environ.get("DESKBOARD_SCRUB_TERMS"), "set DESKBOARD_SCRUB_TERMS to run")
     def test_repo_files_scrubbed(self):
         skip_dirs = {".git", "reference", "__pycache__", "node_modules", "shots"}
         skip_names = {"BRIEF.md", ".build.log", ".login.log"}

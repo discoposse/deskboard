@@ -1,180 +1,60 @@
 # Deskboard
 
-A self-hosted desk dashboard for a spare mini PC and a monitor. It runs fullscreen in a kiosk browser, shows a tile grid that always fits the screen, and lets you edit the layout from another machine on your private network.
+Deskboard is a self-hosted desk dashboard for a spare mini PC and monitor. It runs full screen in a kiosk browser, fits its tile grid to the screen, and lets you edit the layout from another machine on your private network.
 
-![Deskboard demo at 1920x1080](shots/board-demo-1920x1080.png)
+## Requirements
 
-![Tiling theme](shots/board-theme-tiling-1920x1080.png)
+- Linux or macOS with Python 3.9 or later for the server.
+- A web browser for the board and configurator.
+- Bash and `curl` for the shell scripts and API examples.
+- Ubuntu 24.04, a non-root user who owns the checkout, and an attached display for the kiosk install. See the [Ubuntu kiosk guide](docs/install-ubuntu.md).
 
-## See it in action
+The server uses the Python standard library. The frontend uses plain HTML, CSS, and JavaScript with fonts in `web/fonts/`. There is no build step.
 
-The configurator (`/?config`) on the left and the board on the right. Each edit goes to the board through the same API you can call with `curl`, and the board picks it up on its next 5 second refresh.
+## Setup
 
-![Configurator and board side by side](docs/media/demo-configurator-board.gif)
+1. From a fresh checkout, copy the sample config and start the server.
 
-The board on its own, same four edits.
+   ```bash
+   cp config.example.json config.json
+   python3 serve.py
+   ```
 
-![Board updating after each edit](docs/media/demo-board.gif)
+2. Open the [board](http://127.0.0.1:8730) or the [configurator](http://127.0.0.1:8730/?config).
 
-Higher quality video in [docs/media/demo-configurator-board.mp4](docs/media/demo-configurator-board.mp4). Rebuild all three with `bash scripts/record_demo.sh` (needs Node 22+, Chrome or Chromium, and ffmpeg).
+3. To try the demo, load the sample layout from a second terminal in the repo. This replaces the current layout.
 
-### Examples
+   ```bash
+   curl -fsS http://127.0.0.1:8730/api/widgets/import \
+     -X PUT -H 'Content-Type: application/json' \
+     --data-binary @examples/demo-board.json
+   ```
 
-These start from the sample layout in `examples/demo-board.json` and match the animation step by step. In the configurator, tile edits stay pending until you press **Apply to board**, which sends the whole layout with `PUT /api/widgets/import`. The `curl` lines make the same change one route at a time.
-
-**1. Move a tile.** Drag the Today card on the preview. A dashed cell shows where it will land. Drag a corner or an edge to change the span. Then press Apply to board. Clock and Stats always stay first. You can still drag the cards in the list.
-
-```bash
-curl -s http://127.0.0.1:8730/api/widgets/order \
-  -X PUT -H 'Content-Type: application/json' \
-  -d '{"ids":["clock","stats","today","world","focus","metric1","themeart"]}'
-```
-
-**2. Add a world clock city.** Press Edit on World clocks and add a line to Cities in `Label|Timezone` form, here `Sydney|Australia/Sydney`. Send the full list on the API.
-
-```bash
-curl -s http://127.0.0.1:8730/api/widgets/world \
-  -X PATCH -H 'Content-Type: application/json' \
-  -d '{"cities":[
-        {"label":"New York","zone":"America/New_York"},
-        {"label":"London","zone":"Europe/London"},
-        {"label":"Tokyo","zone":"Asia/Tokyo"},
-        {"label":"Sydney","zone":"Australia/Sydney"}]}'
-```
-
-**3. Rewrite a list and make it taller.** Press Edit on Today, replace the items (one per line), and pick the 1×2 span button. Spans are `1` or `2` for both `col_span` and `row_span`.
-
-```bash
-curl -s http://127.0.0.1:8730/api/widgets/today \
-  -X PATCH -H 'Content-Type: application/json' \
-  -d '{"items":["Record the demo GIF","Tag v1.0","Water the plants"],"row_span":2}'
-```
-
-**4. Switch the theme.** Click Nord under Theme. This one saves right away with no Apply step.
-
-```bash
-curl -s http://127.0.0.1:8730/api/config \
-  -X PATCH -H 'Content-Type: application/json' \
-  -d '{"theme":"nord"}'
-```
-
-`GET /api/themes` lists every theme id. Full route list in [docs/api.md](docs/api.md).
-
-## Edit tiles on the preview
-
-Open `/?config`. The preview on the left is the board at the size you pick.
-
-**Move a tile.** Press anywhere on a tile in the preview and drag. Clock and Stats stay where they are. After a short movement, a dashed cell follows the pointer and snaps into the grid. Release to drop the tile in that cell. The card list on the right can still be dragged if you prefer. Press Escape during a drag to cancel it.
-
-**Resize a tile.** Drag a corner or an edge of the tile. The span snaps between 1 and 2 for columns and for rows. The tile changes size while you drag, and a small readout shows the span. In Edit, the buttons 1×1, 2×1, 1×2, and 2×2 set the same spans without a drag. There is no arrow-key move.
-
-**Managed tiles.** Open Edit on any tile. The first control is Managed by. Choose None, bots, calendar, tasks, or Custom. Custom asks for a short lowercase name. Apply to board saves that choice with the layout.
-
-A managed tile shows the source name on a small tag. You see it on the preview tile and on the card. The live board shows the same name in the corner of the tile. The text fields pick up a dashed hatch and cannot be typed in. Size, order, and Show on board still save. Choose None and the text fields can be edited again.
-
-Apply keeps text that a managed source already posted. A stale copy in the configurator does not replace those lines. Ctrl+Z or Cmd+Z undoes the last local edit before you Apply.
-
-![Managed by control, owner tag, and preview resize handles](shots/configurator-managed.png)
-
-## Quick start (any OS)
-
-Needs Python 3.10+.
-
-```bash
-cp config.example.json config.json
-python3 serve.py
-```
-
-The clock follows the host machine's timezone. Set `timezone` in `config.json` or in the configurator to override it with an IANA name, or leave it as `auto`.
-
-Open:
-
-- Board: `http://127.0.0.1:8730`
-- Configurator: `http://127.0.0.1:8730/?config`
-
-No build step. The page is plain HTML, CSS, and JS with fonts vendored under `web/fonts/`.
-
-Load the sample layout:
-
-```bash
-curl -s http://127.0.0.1:8730/api/widgets/import \
-  -X PUT -H 'Content-Type: application/json' \
-  --data-binary @examples/demo-board.json
-```
-
-## Build your own tile
-
-Each tile type outside the built-in set is one folder under `tiles/` with a `tile.json`, a `render.js`, an optional `tile.css`, and a `README.md`. The server finds the folders at startup, so adding a tile means adding a folder.
-
-```bash
-scripts/new_tile.sh my_tile
-```
-
-Run `scripts/reload.sh` and open `http://127.0.0.1:8730/?tilepreview=my_tile` to see it at every span. Contributed tiles go under `tiles/community/` and stay off until you list them in `enabled_community_tiles`. The full guide is [docs/tiles.md](docs/tiles.md), and the checklist is in [CONTRIBUTING.md](CONTRIBUTING.md).
-
-### Reloading
-
-`scripts/reload.sh` tells a running server to rescan `tiles/`. It prints what loaded and what was skipped, and the board picks up the change within 5 seconds. The configurator has a **Reload tiles** button that does the same, and `POST /api/reload` is the API route behind both. A broken tile folder is skipped without touching the others. Restart the service only after changing server Python files (`sudo systemctl restart deskboard` on Ubuntu). See [docs/tiles.md](docs/tiles.md#reloading).
-
-## Let your bots post
-
-Mark a list tile with `"managed_by": "bots"` and any script or assistant can add a line to it. The board shows a small corner tag with that name. In the configurator the text is locked, and a Managed by field sets or clears the owner.
-
-```bash
-scripts/post.sh botstatus Backup "Nightly backup finished"
-```
-
-The configurator keeps a managed tile's text locked. The tile shows a small corner tag with the owner name, on the board and in the preview. A Managed by field sets or clears that owner. Apply keeps the lines a bot already posted and saves the layout around them.
-
-[How to get your bot to update your Deskboard](docs/bots.md#how-to-get-your-bot-to-update-your-deskboard) has the curl call and a prompt you can paste into any AI assistant. For assistants that speak MCP, [docs/mcp.md](docs/mcp.md) sets up the Deskboard MCP server, which can post status lines, send a flash, and read tiles.
-
-## Flash a message
-
-A flash is for something the room should see right away, such as a calendar warning. It eases in, fills most of the screen, and eases out. The default time on screen is 30 seconds. You can set 5 to 120. A thin bar counts down. A tap closes it early when the screen has a pointer. A kiosk with no keyboard and no touch still clears it when the time ends.
-
-```bash
-curl -sS -X POST http://127.0.0.1:8730/api/flash \
-  -H 'Content-Type: application/json' \
-  -d '{"source":"Calendar","title":"Leave in 10 minutes","body":"Downtown review starts soon.","level":"warning","duration":30}'
-```
-
-```bash
-scripts/flash.sh Calendar "Leave in 10 minutes" "Downtown review starts soon." warning 30
-```
-
-`level` is `info`, `warning`, or `urgent`. Several different flashes play one at a time. The same text posted again within a minute stays as one flash, so a looping bot does not cover the screen over and over. Notices live in memory only. One that is still waiting after its time plus two minutes is dropped.
-
-## Roadmap
-
-These ideas are for later. They are not in this build.
-
-A home with more than one desk can share one hub. The hub would publish tagged channels. Each board would keep its own room profile, subscribe to the channels for that room, and cache the latest lines for a quiet stretch.
-
-An optional MQTT bridge could sit next to that hub for clients that already speak MQTT. A board can already take a flash or a tile line over HTTP, with no broker in the middle.
-
-## Install as a desk kiosk (Ubuntu)
-
-See [docs/install-ubuntu.md](docs/install-ubuntu.md). Short version:
+For an Ubuntu kiosk, run the installer from the checkout as the non-root desk user. It installs Cage and WebKitGTK, writes the systemd units, and starts the board on the attached display. See the [Ubuntu kiosk guide](docs/install-ubuntu.md).
 
 ```bash
 sudo DESKBOARD_USER="$USER" ./install.sh
 ```
 
-That installs Cage + WebKitGTK, writes systemd units, and starts the board on the attached display.
+## Configuration
 
-## What you get
+Edit `config.json` or use the configurator at `/?config`. Leave `timezone` set to `auto` to use the host's time zone, or set it to an IANA name. Themes include Warm Dark (the default), Tokyo Night, Catppuccin, Gruvbox, Nord, Rose Pine, Tiling, and Paper.
 
-- Tile grid that stays inside the viewport from 1024x600 up to 4K, including portrait
-- Drag-and-drop configurator. Drop files, drag tiles on the preview to move them, and drag corners or edges to resize. Managed tiles show an owner tag and keep their text locked. Live preview.
-- Full-screen flash notices that ease in and close themselves
-- Themes (warm dark default, plus Tokyo Night, Catppuccin, Gruvbox, Nord, Rose Pine, Tiling, Paper)
-- Tile catalog under `tiles/` with a scaffold script, a preview page, and off-by-default community tiles
-- Widgets for notes, lists, metrics, markdown, weather, countdown, ICS calendar, GitHub stars, embeds, RSS, images, timers, URL status, world clocks, and theme art cards
-- Stdlib Python server. No CORS. Loopback by default. Optional Tailscale bind
+The server binds to loopback by default, supports an optional Tailscale bind, and does not send CORS headers. Any device that can reach the port can read the board. Keep it on loopback or your tailnet, avoid binding to `0.0.0.0`, and keep secrets, tokens, and private mail out of tiles. Add trusted embed hosts to `embed_allowlist`. See the [security guide](docs/security.md).
 
-## Security in one paragraph
+## Tests
 
-Anything on the board is readable by every device that can reach the port. Keep it on loopback or a Tailscale tailnet. Do not bind `0.0.0.0`. Do not put secrets, tokens, or private mail in tiles. Embed hosts must be allowlisted. Details: [docs/security.md](docs/security.md).
+Run the unit tests from the repo root with Node.js on your PATH. The gesture tests use Node's test runner.
+
+```bash
+python3 -m unittest discover -s tests -v
+```
+
+The overflow checks also need Node.js 22 or later and Chrome or Chromium. This command writes screenshots and a report to a new temp folder. By default, the script writes to `shots/`.
+
+```bash
+SHOTS="$(mktemp -d)" bash scripts/run_overflow.sh
+```
 
 ## Docs
 
@@ -188,14 +68,114 @@ Anything on the board is readable by every device that can reach the port. Keep 
 - [Security](docs/security.md)
 - [Contributing](CONTRIBUTING.md)
 
-## Tests
+## See it in action
+
+The grid fits screens from 1024×600 to 4K, including portrait. Tiles can show notes, lists, metrics, Markdown, weather, countdowns, ICS calendars, GitHub stars, embeds, RSS, images, timers, URL status, world clocks, and theme art.
+
+![Deskboard demo at 1920x1080](shots/board-demo-1920x1080.png)
+
+![Tiling theme](shots/board-theme-tiling-1920x1080.png)
+
+The configurator is on the left and the board is on the right. Both use the same API as the examples below. The board picks up edits on its next 5-second refresh.
+
+![Configurator and board side by side](docs/media/demo-configurator-board.gif)
+
+![Board updating after each edit](docs/media/demo-board.gif)
+
+Watch the [higher quality video](docs/media/demo-configurator-board.mp4). Rebuild the two GIFs and the video with `bash scripts/record_demo.sh`. It needs Node.js 22 or later, Chrome or Chromium, and ffmpeg.
+
+### Edit tiles
+
+Open `/?config` to see a live preview at the size you pick. Drag a tile or its card in the list to move it. A dashed cell shows where it will land. Clock and Stats stay in place. Press Escape to cancel a drag. Drag an edge or corner to resize. A readout shows the span as it snaps between 1 and 2 rows or columns. The Edit panel has buttons for 1×1, 2×1, 1×2, and 2×2. Use the pointer to move tiles.
+
+Drop files onto the configurator to make tiles. Press Ctrl+Z or Cmd+Z to undo the last local edit. Press **Apply to board** to send the layout with `PUT /api/widgets/import`. Theme changes save at once.
+
+In a tile's Edit panel, set **Managed by** to None, bots, calendar, tasks, or Custom. Give a custom source a short lowercase name. A managed tile shows the source on the board, the preview, and the tile card. Its text fields are locked and marked with dashed lines. You can still set its size, order, and **Show on board**. Apply keeps text that the source has already posted. Choose None to edit the text again.
+
+![Managed by control, owner tag, and preview resize handles](shots/configurator-managed.png)
+
+### Try the demo edits with the API
+
+Load the sample layout in [Setup](#setup) first. These four calls match the four edits in the demo.
+
+1. Move Today ahead of World clocks.
+
+   ```bash
+   curl -fsS http://127.0.0.1:8730/api/widgets/order \
+     -X PUT -H 'Content-Type: application/json' \
+     -d '{"ids":["clock","stats","today","world","focus","metric1","themeart"]}'
+   ```
+
+2. Add Sydney to World clocks. In the configurator, enter `Sydney|Australia/Sydney` on a new line in Cities. The API takes the full city list.
+
+   ```bash
+   curl -fsS http://127.0.0.1:8730/api/widgets/world \
+     -X PATCH -H 'Content-Type: application/json' \
+     -d '{"cities":[
+           {"label":"New York","zone":"America/New_York"},
+           {"label":"London","zone":"Europe/London"},
+           {"label":"Tokyo","zone":"Asia/Tokyo"},
+           {"label":"Sydney","zone":"Australia/Sydney"}]}'
+   ```
+
+3. Replace the Today list and make it two rows tall. In the configurator, enter one item per line and pick 1×2. Both `col_span` and `row_span` take `1` or `2`.
+
+   ```bash
+   curl -fsS http://127.0.0.1:8730/api/widgets/today \
+     -X PATCH -H 'Content-Type: application/json' \
+     -d '{"items":["Record the demo GIF","Tag v1.0","Water the plants"],"row_span":2}'
+   ```
+
+4. Switch to Nord. To list all theme IDs, use `GET /api/themes`. See the [API reference](docs/api.md) for more routes.
+
+   ```bash
+   curl -fsS http://127.0.0.1:8730/api/config \
+     -X PATCH -H 'Content-Type: application/json' \
+     -d '{"theme":"nord"}'
+   ```
+
+## Build your own tile
+
+Each custom tile type has a folder under `tiles/` with `tile.json`, `render.js`, `README.md`, and an optional `tile.css`. Create a tile and load it on a running server.
 
 ```bash
-python3 -m unittest discover -s tests -v
-bash scripts/run_overflow.sh
+scripts/new_tile.sh my_tile
+scripts/reload.sh
 ```
 
-Overflow checks need Google Chrome or Chromium. Screenshots land in `shots/`.
+Open [tile preview](http://127.0.0.1:8730/?tilepreview=my_tile) to see it at every span. Community tiles go under `tiles/community/` and stay off until you list them in `enabled_community_tiles`. See the [tile guide](docs/tiles.md) and [contributor checklist](CONTRIBUTING.md).
+
+The server scans the tile folders at start. To scan again, run `scripts/reload.sh` or click **Reload tiles**. Both call `POST /api/reload`. The script reports which tiles loaded or were skipped. A broken tile folder is skipped and the board picks up changes within 5 seconds. After a change to server Python files, restart the server. On Ubuntu use `sudo systemctl restart deskboard`. See [reloading tiles](docs/tiles.md#reloading).
+
+## Let bots post
+
+With the demo layout loaded, edit the Today list, set **Managed by** to bots, and press **Apply to board**. A script or assistant can then post a line.
+
+```bash
+scripts/post.sh today Backup "Nightly backup finished"
+```
+
+The [bot setup guide](docs/bots.md#how-to-get-your-bot-to-update-your-deskboard) has the curl call and a prompt you can paste into an assistant. The [MCP server](docs/mcp.md) lets assistants post status lines, send flashes, and read tiles.
+
+## Flash a message
+
+Use a flash for a notice the room should see right away. It eases in, fills most of the screen, and closes on its own. It stays up for 30 seconds by default and can last 5 to 120 seconds. A thin bar counts down. Tap to close it early if the screen has a pointer.
+
+```bash
+curl -fsS -X POST http://127.0.0.1:8730/api/flash \
+  -H 'Content-Type: application/json' \
+  -d '{"source":"Calendar","title":"Leave in 10 minutes","body":"Downtown review starts soon.","level":"warning","duration":30}'
+```
+
+```bash
+scripts/flash.sh Calendar "Leave in 10 minutes" "Downtown review starts soon." warning 30
+```
+
+Set `level` to `info`, `warning`, or `urgent`. Flashes play one at a time. Repeating the same text within a minute keeps it to one flash. The queue lives in memory. A notice still waiting after its set time plus two minutes is dropped.
+
+## Roadmap
+
+A future hub could let desks in one home share tagged channels. Each board would keep its own room profile, follow the channels for that room, and cache recent lines while things are quiet. An optional MQTT bridge could serve clients that use MQTT. Today, boards can take flashes and tile lines over HTTP without a broker.
 
 ## License
 

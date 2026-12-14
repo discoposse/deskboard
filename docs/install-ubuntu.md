@@ -32,10 +32,17 @@ The script installs Cage, WebKitGTK bindings, writes systemd units, and enables 
 
 ## Optional GitHub token
 
-```bash
-# drop-in under /etc/systemd/system/deskboard.service.d/token.conf
+Add this drop-in at `/etc/systemd/system/deskboard.service.d/token.conf`.
+
+```ini
 [Service]
-Environment=DESKBOARD_GITHUB_TOKEN=ghp_example
+EnvironmentFile=/etc/deskboard/github-token.env
+```
+
+Create `/etc/deskboard/github-token.env` with mode `0600` and root as its owner. Replace `<your-token>` with your GitHub token. The file sets `$DESKBOARD_GITHUB_TOKEN` for the service.
+
+```dotenv
+DESKBOARD_GITHUB_TOKEN=<your-token>
 ```
 
 Then `sudo systemctl daemon-reload && sudo systemctl restart deskboard`.
