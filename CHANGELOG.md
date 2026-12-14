@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fix intermittent CI overflow check failures on cold Chrome starts. DevTools gets 60 seconds by default, and a check retries once if Chrome produces no report output.
+
 - The Managed by control sits at the top of every tile in the configurator. The choices are None, bots, calendar, tasks, and a custom name. The README describes preview drag, corner and edge resize, the owner tag, and locked text.
 
 - Flash messages. `POST /api/flash` shows a large notice that eases in, fills most of the screen, and closes itself. The default time is 30 seconds, clamped from 5 to 120. The board plays one at a time, drops expired notices, and ignores an identical repeat inside a minute. `scripts/flash.sh` and the MCP tool `post_flash` send one. Nothing is written to disk.

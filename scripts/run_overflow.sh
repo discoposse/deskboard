@@ -17,6 +17,15 @@ pass=0
 report="$SHOTS/overflow-report.txt"
 : > "$report"
 
+run_cdp() {
+  local raw
+  raw="$("$NODE" "$CDP" "$@" || true)"
+  if [[ -z "$raw" ]]; then
+    raw="$("$NODE" "$CDP" "$@" || true)"
+  fi
+  printf '%s\n' "$raw"
+}
+
 cleanup() {
   if [[ -n "${SERVER_PID:-}" ]]; then
     kill "$SERVER_PID" 2>/dev/null || true
@@ -78,7 +87,7 @@ for fx in $FIXTURES; do
       elif [[ "$fx" == "world" && "$theme" == "nord" && "$size" == "1920x1080" ]]; then
         shot="$SHOTS/board-theme-nord-1920x1080.png"
       fi
-      raw="$("$NODE" "$CDP" "http://127.0.0.1:18730/?check" "$w" "$h" "$shot" 2800 'document.documentElement.getAttribute("data-overflow")' || true)"
+      raw="$(run_cdp "http://127.0.0.1:18730/?check" "$w" "$h" "$shot" 2800 'document.documentElement.getAttribute("data-overflow")')"
       line="$(printf '%s\n' "$raw" | "$PYTHON" -c '
 import json, sys
 w, h = int(sys.argv[1]), int(sys.argv[2])
@@ -113,7 +122,7 @@ for tile in $TILE_IDS; do
       w=${size%x*}
       h=${size#*x}
       shot="$SHOTS/tile-$tile-$theme-$size.png"
-      raw="$("$NODE" "$CDP" "http://127.0.0.1:18730/?tilepreview=$tile&theme=$theme&check" "$w" "$h" "$shot" 2800 'document.documentElement.getAttribute("data-overflow")' || true)"
+      raw="$(run_cdp "http://127.0.0.1:18730/?tilepreview=$tile&theme=$theme&check" "$w" "$h" "$shot" 2800 'document.documentElement.getAttribute("data-overflow")')"
       line="$(printf '%s\n' "$raw" | "$PYTHON" -c '
 import json, sys
 w, h = int(sys.argv[1]), int(sys.argv[2])
@@ -145,7 +154,7 @@ for theme in $FLASH_THEMES; do
     w=${size%x*}
     h=${size#*x}
     shot="$SHOTS/flash-$theme-$size.png"
-    raw="$("$NODE" "$CDP" "http://127.0.0.1:18730/?check&flash=1" "$w" "$h" "$shot" 2800 'document.documentElement.getAttribute("data-overflow")' || true)"
+    raw="$(run_cdp "http://127.0.0.1:18730/?check&flash=1" "$w" "$h" "$shot" 2800 'document.documentElement.getAttribute("data-overflow")')"
     line="$(printf '%s\n' "$raw" | "$PYTHON" -c '
 import json, sys
 w, h = int(sys.argv[1]), int(sys.argv[2])

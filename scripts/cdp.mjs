@@ -6,6 +6,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const [url, w, h, shot, waitMs = "2500", expr = ""] = process.argv.slice(2);
+const readyTimeoutMs = Number(process.env.CDP_READY_TIMEOUT_MS ?? 60_000);
+if (!Number.isFinite(readyTimeoutMs) || readyTimeoutMs <= 0) {
+  throw new Error("CDP_READY_TIMEOUT_MS must be a positive number of milliseconds");
+}
 const prof = mkdtempSync(join(tmpdir(), "cdp-"));
 const port = 9300 + Math.floor(Math.random() * 500);
 
@@ -50,17 +54,29 @@ const chrome = spawn(
   ],
   { stdio: "ignore" },
 );
+let launchError;
+chrome.once("error", (error) => { launchError = error; });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let ws;
 try {
+  const deadline = performance.now() + readyTimeoutMs;
   let target;
-  for (let i = 0; i < 80 && !target; i++) {
-    await sleep(150);
+  while (true) {
+    if (launchError) throw new Error(`Chrome failed to start: ${launchError.message}`);
+    if (chrome.exitCode !== null || chrome.signalCode !== null) {
+      throw new Error(`Chrome exited before DevTools was ready (${chrome.signalCode ?? `exit code ${chrome.exitCode}`})`);
+    }
+    const remaining = deadline - performance.now();
+    if (remaining <= 0) throw new Error(`Chrome DevTools target not ready after ${readyTimeoutMs} ms`);
+    if (target) break;
     try {
-      target = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((t) => t.type === "page");
+      const response = await fetch(`http://127.0.0.1:${port}/json`, {
+        signal: AbortSignal.timeout(Math.min(1000, Math.ceil(remaining))),
+      });
+      target = (await response.json()).find((t) => t.type === "page");
     } catch {}
+    if (!target) await sleep(Math.min(150, Math.max(0, deadline - performance.now())));
   }
-  if (!target) throw new Error("Chrome DevTools target not ready");
   ws = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((r, j) => {
     ws.addEventListener("open", r);
