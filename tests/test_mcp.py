@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "mcp"))
 
-FRESH = ("widgets", "deskboard_config", "fetches", "serve", "tiles", "deskboard_mcp")
+FRESH = ("widgets", "deskboard_config", "fetches", "serve", "tiles", "deskboard_mcp", "fleet", "flashes")
 SERVER = ROOT / "mcp" / "deskboard_mcp.py"
 
 
@@ -27,6 +27,7 @@ class BoardCase(unittest.TestCase):
         self.dir = Path(self.tmp.name)
         os.environ["DESKBOARD_WIDGETS"] = str(self.dir / "widgets.json")
         os.environ["DESKBOARD_CONFIG"] = str(self.dir / "config.json")
+        os.environ["DESKBOARD_FLEET"] = str(self.dir / "fleet.json")
         os.environ["DESKBOARD_HOSTNAME"] = "secret-host-name"
         for key in ("DESKBOARD_SOURCE", "DESKBOARD_ALLOW_ANY_LIST", "DESKBOARD_MANAGED_BY"):
             os.environ.pop(key, None)
@@ -52,7 +53,7 @@ class BoardCase(unittest.TestCase):
         self.server.shutdown()
         self.server.server_close()
         self.tmp.cleanup()
-        for key in ("DESKBOARD_WIDGETS", "DESKBOARD_CONFIG", "DESKBOARD_HOSTNAME", "DESKBOARD_URL", "DESKBOARD_SOURCE", "DESKBOARD_ALLOW_ANY_LIST"):
+        for key in ("DESKBOARD_WIDGETS", "DESKBOARD_CONFIG", "DESKBOARD_FLEET", "DESKBOARD_HOSTNAME", "DESKBOARD_URL", "DESKBOARD_SOURCE", "DESKBOARD_ALLOW_ANY_LIST"):
             os.environ.pop(key, None)
 
     def items(self, widget_id):
@@ -65,6 +66,17 @@ class ToolTests(BoardCase):
         self.assertTrue(ok, out)
         self.assertRegex(out["posted"], r"^\d{1,2}:\d\d (AM|PM)  Backup  Backup finished$")
         self.assertEqual(self.items("botstatus")[0], out["posted"])
+
+    def test_post_status_state_and_set_grokky(self):
+        ok, out = self.m.call_tool("post_status", {"text": "Draft needs a look", "source": "Scout", "state": "needs_you"})
+        self.assertTrue(ok, out)
+        ok, fleet = self.m.call_tool("read_fleet", {})
+        self.assertTrue(ok, fleet)
+        self.assertEqual(fleet["waiting"][0]["source"], "Scout")
+        ok, grokky = self.m.call_tool("set_grokky", {"face": "idle", "line": "All quiet"})
+        self.assertTrue(ok, grokky)
+        self.assertEqual(grokky["face"], "idle")
+        self.assertEqual(grokky["line"], "All quiet")
 
     def test_post_flash_reaches_the_board(self):
         import flashes
@@ -153,7 +165,7 @@ class ToolTests(BoardCase):
         self.assertIn("timezone", out["status"])
 
     def test_only_safe_tools_exist(self):
-        self.assertEqual(sorted(self.m.TOOLS), ["board_status", "list_tiles", "post_flash", "post_status", "read_tile"])
+        self.assertEqual(sorted(self.m.TOOLS), ["board_status", "list_tiles", "post_flash", "post_status", "read_fleet", "read_tile", "set_grokky"])
 
 
 class OldServerHandler(BaseHTTPRequestHandler):
@@ -242,7 +254,7 @@ class StdioTests(BoardCase):
         self.assertEqual([m.get("id") for m in out], [1, 2, 3, 4, 5])
         self.assertEqual(out[0]["result"]["protocolVersion"], "2025-06-18")
         self.assertEqual(out[0]["result"]["serverInfo"]["name"], "deskboard")
-        self.assertEqual(sorted(t["name"] for t in out[1]["result"]["tools"]), ["board_status", "list_tiles", "post_flash", "post_status", "read_tile"])
+        self.assertEqual(sorted(t["name"] for t in out[1]["result"]["tools"]), ["board_status", "list_tiles", "post_flash", "post_status", "read_fleet", "read_tile", "set_grokky"])
         self.assertFalse(out[2]["result"]["isError"])
         self.assertIn("Stdio bot  over stdio", out[2]["result"]["structuredContent"]["posted"])
         self.assertTrue(out[3]["result"]["isError"])

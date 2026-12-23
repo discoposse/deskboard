@@ -1,0 +1,10 @@
+{
+  "posts": [
+    {"source": "Scout", "text": "Draft needs a look", "state": "needs_you"},
+    {"source": "Scribe", "text": "Outline ready for review", "state": "needs_you"},
+    {"source": "Patch", "text": "Nightly backup finished", "state": "done"},
+    {"source": "Cue", "text": "Recording in progress", "state": "working"},
+    {"source": "Ledger", "text": "Sync failed, retry later", "state": "error"},
+    {"source": "Moth", "text": "Inbox watch, nothing new", "state": "idle"}
+  ]
+}

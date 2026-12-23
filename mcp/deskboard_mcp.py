@@ -5,8 +5,8 @@ Lets AI assistants post status lines to a Deskboard and read what is on it.
 It speaks MCP over stdio with the standard library only. `--http` serves
 streamable HTTP on 127.0.0.1 through the official `mcp` SDK when installed.
 
-Tools: post_status, post_flash, list_tiles, read_tile, board_status. There are no tools
-that create, delete, move, resize, theme, or import tiles.
+Tools: post_status, post_flash, set_grokky, read_fleet, list_tiles, read_tile, board_status.
+There are no tools that create, delete, move, resize, theme, or import tiles.
 
 Environment
   DESKBOARD_URL         board base URL, default http://127.0.0.1:8730
@@ -130,33 +130,54 @@ def _summary(widget: dict) -> dict:
     }
 
 
-def post_status(text, source=None, widget: str = "botstatus") -> dict:
+def post_status(text, source=None, widget: str = "botstatus", state=None) -> dict:
     widget = _check_id(widget or "botstatus")
     text = _plain(text, "text", TEXT_MAX)
     source = _plain(source if source not in (None, "") else default_source(), "source", SOURCE_MAX)
-    tile = _get_tile(widget)
-    if tile.get("enabled") is False:
-        raise BoardError(f"Tile {widget} is hidden on the board. Not posting. The owner hid it on purpose.")
-    if tile.get("type") != "list":
-        raise BoardError(f"Tile {widget} is a {tile.get('type')} tile. Only list tiles take status posts.")
-    tag = managed_tag()
-    if tile.get("managed_by") != tag and not allow_any_list():
-        owner = tile.get("managed_by")
-        why = f"is managed by {owner}" if owner else "is not marked as managed"
-        raise BoardError(
-            f"Tile {widget} {why}. This server only posts to tiles with managed_by {tag!r}. "
-            "Ask the owner to mark the tile, or set DESKBOARD_ALLOW_ANY_LIST=1."
-        )
-    code, payload = _request("POST", f"/api/widgets/{widget}/post", {"source": source, "text": text})
+    body = {"source": source, "text": text}
+    if state not in (None, ""):
+        if not isinstance(state, str):
+            raise BoardError("state must be needs_you, error, working, done, or idle.")
+        body["state"] = state
+    tile = None
+    try:
+        tile = _get_tile(widget)
+    except BoardError as exc:
+        if "no tile named" not in str(exc) or widget != "botstatus":
+            raise
+    if tile is not None:
+        if tile.get("enabled") is False:
+            raise BoardError(f"Tile {widget} is hidden on the board. Not posting. The owner hid it on purpose.")
+        if tile.get("type") not in ("list", "waiting", "fleet", "grokky"):
+            raise BoardError(f"Tile {widget} is a {tile.get('type')} tile. Only list tiles take status posts.")
+        tag = managed_tag()
+        if tile.get("type") == "list" and tile.get("managed_by") != tag and not allow_any_list():
+            owner = tile.get("managed_by")
+            why = f"is managed by {owner}" if owner else "is not marked as managed"
+            raise BoardError(
+                f"Tile {widget} {why}. This server only posts to tiles with managed_by {tag!r}. "
+                "Ask the owner to mark the tile, or set DESKBOARD_ALLOW_ANY_LIST=1."
+            )
+        code, payload = _request("POST", f"/api/widgets/{widget}/post", body)
+        if code in (404, 405):
+            raise BoardError(
+                f"The board at {board_url()} has no post route (HTTP {code}). It runs an older Deskboard server. "
+                "Update it and restart the service, then try again."
+            )
+        if code != 200 or not isinstance(payload, dict):
+            raise BoardError(f"The board refused the post (HTTP {code}): {_error_text(payload)}")
+        items = payload.get("items") or []
+        posted = items[0] if items else text
+        return {"posted": posted, "widget": widget, "lines": items, "state": state}
+    code, payload = _request("POST", "/api/fleet", body)
     if code in (404, 405):
         raise BoardError(
-            f"The board at {board_url()} has no post route (HTTP {code}). It runs an older Deskboard server. "
+            f"The board at {board_url()} has no fleet route (HTTP {code}). It runs an older Deskboard server. "
             "Update it and restart the service, then try again."
         )
     if code != 200 or not isinstance(payload, dict):
         raise BoardError(f"The board refused the post (HTTP {code}): {_error_text(payload)}")
-    items = payload.get("items") or []
-    return {"posted": items[0] if items else "", "widget": widget, "lines": items}
+    return {"posted": text, "widget": "fleet", "lines": [], "state": state, "fleet": payload.get("grokky")}
 
 
 def _block(value, field: str, limit: int) -> str:
@@ -205,6 +226,39 @@ def post_flash(title, body, source=None, level=None, duration=None) -> dict:
     }
 
 
+def set_grokky(face=None, line=None, clear=None) -> dict:
+    payload = {}
+    if clear not in (None, False):
+        if clear is not True:
+            raise BoardError("clear must be true or false.")
+        payload["clear"] = True
+    if face not in (None,):
+        if not isinstance(face, str):
+            raise BoardError("face must be text.")
+        payload["face"] = face
+    if line not in (None,):
+        payload["line"] = _plain(line, "line", 80) if line != "" else ""
+    if not payload:
+        raise BoardError("Send a face, a line, or clear true.")
+    code, result = _request("POST", "/api/grokky", payload)
+    if code in (404, 405):
+        raise BoardError(
+            f"The board at {board_url()} has no Grokky route (HTTP {code}). It runs an older Deskboard server. "
+            "Update it and restart the service, then try again."
+        )
+    if code != 200 or not isinstance(result, dict):
+        raise BoardError(f"The board refused the Grokky update (HTTP {code}): {_error_text(result)}")
+    grokky = result.get("grokky") if isinstance(result.get("grokky"), dict) else {}
+    return {"face": grokky.get("face"), "line": grokky.get("line")}
+
+
+def read_fleet() -> dict:
+    code, payload = _request("GET", "/api/fleet")
+    if code != 200 or not isinstance(payload, dict):
+        raise BoardError(f"The board answered HTTP {code} for the fleet: {_error_text(payload)}")
+    return payload
+
+
 def list_tiles() -> dict:
     code, payload = _request("GET", "/api/widgets")
     if code != 200 or not isinstance(payload, dict) or not isinstance(payload.get("widgets"), list):
@@ -237,10 +291,40 @@ TOOLS = {
                 "text": {"type": "string", "description": "One short line, plain text, under 60 characters is best.", "maxLength": TEXT_MAX},
                 "source": {"type": "string", "description": "Who is posting, for example the bot's name.", "maxLength": SOURCE_MAX},
                 "widget": {"type": "string", "description": "Tile id. Defaults to botstatus.", "default": "botstatus"},
+                "state": {
+                    "type": "string",
+                    "enum": ["needs_you", "error", "working", "done", "idle"],
+                    "description": "Optional. needs_you, error, working, done, or idle. If omitted, the board reads the line.",
+                },
             },
             "required": ["text"],
             "additionalProperties": False,
         },
+    },
+    "set_grokky": {
+        "fn": set_grokky,
+        "description": (
+            "Push an explicit Grokky face and speech line to the Deskboard tile. "
+            "Use this to mirror the physical desk display. Omit a field to leave it. "
+            "Send clear true to follow the board's own bot status again."
+        ),
+        "schema": {
+            "type": "object",
+            "properties": {
+                "face": {
+                    "type": "string",
+                    "description": "idle, waiting_on_you, working, done, error, thinking, or sleeping.",
+                },
+                "line": {"type": "string", "description": "One short speech line.", "maxLength": 80},
+                "clear": {"type": "boolean", "description": "True clears the override so Grokky follows bot status."},
+            },
+            "additionalProperties": False,
+        },
+    },
+    "read_fleet": {
+        "fn": read_fleet,
+        "description": "Read each bot's latest status, waiting items, and the Grokky face. Read-only.",
+        "schema": {"type": "object", "properties": {}, "additionalProperties": False},
     },
     "post_flash": {
         "fn": post_flash,

@@ -27,8 +27,18 @@ const ALL_TYPES = [
   "timer",
   "status",
   "theme_card",
+  "waiting",
+  "fleet",
+  "grokky",
 ];
-const SINGLETONS = new Set(["clock", "stats", "worldclocks"]);
+const SINGLETONS = new Set(["clock", "stats", "worldclocks", "waiting", "fleet", "grokky"]);
+const TYPE_LABELS = {
+  worldclocks: "World clocks",
+  theme_card: "Theme card",
+  waiting: "Needs you",
+  fleet: "Fleet",
+  grokky: "Grokky",
+};
 // Types drawn by this file. Everything else comes from the tile catalog (tiles/).
 const BUILTIN_TYPES = new Set(ALL_TYPES.filter((t) => t !== "metric"));
 const MARKET_HOURS = {
@@ -267,6 +277,90 @@ function clampSpan(value) {
   return n === 2 ? 2 : 1;
 }
 
+function relativeAge(sec) {
+  const n = Math.max(0, Math.floor(Number(sec) || 0));
+  if (n < 45) return "just now";
+  if (n < 3600) return `${Math.max(1, Math.round(n / 60))}m ago`;
+  if (n < 86400) return `${Math.max(1, Math.round(n / 3600))}h ago`;
+  return `${Math.max(1, Math.round(n / 86400))}d ago`;
+}
+
+function waitLabel(sec) {
+  const n = Math.max(0, Math.floor(Number(sec) || 0));
+  if (n < 60) return "just now";
+  if (n < 3600) return `${Math.max(1, Math.round(n / 60))}m`;
+  if (n < 86400) return `${Math.max(1, Math.round(n / 3600))}h`;
+  return `${Math.max(1, Math.round(n / 86400))}d`;
+}
+
+function untilLabel(start) {
+  const sec = Math.round(Number(start) - Date.now() / 1000);
+  if (!Number.isFinite(sec)) return "";
+  if (sec <= 0) return "Now";
+  if (sec < 3600) return `in ${Math.max(1, Math.round(sec / 60))} min`;
+  if (sec < 86400) {
+    const hours = Math.floor(sec / 3600);
+    const mins = Math.round((sec % 3600) / 60);
+    return mins ? `in ${hours}h ${mins}m` : `in ${hours}h`;
+  }
+  return `in ${Math.round(sec / 86400)}d`;
+}
+
+function svgNode(name, attrs) {
+  const node = document.createElementNS("http://www.w3.org/2000/svg", name);
+  for (const [key, value] of Object.entries(attrs || {})) node.setAttribute(key, String(value));
+  return node;
+}
+
+function grokkyFaceSvg(face) {
+  const svg = svgNode("svg", { viewBox: "16 14 248 176", class: "grokky-svg", "aria-hidden": "true" });
+  svg.append(svgNode("rect", { x: 20, y: 18, width: 240, height: 168, rx: 44, class: "grokky-plate" }));
+  const kind = face || "idle";
+  const brow = (x, y, tilt) =>
+    svgNode("rect", {
+      x,
+      y,
+      width: 34,
+      height: 6,
+      rx: 3,
+      class: "grokky-brow",
+      transform: `rotate(${tilt} ${x + 17} ${y + 3})`,
+    });
+  if (kind === "error") {
+    svg.append(svgNode("path", { d: "M92 62 L124 98 M124 62 L92 98", class: "grokky-x" }));
+    svg.append(svgNode("path", { d: "M156 62 L188 98 M188 62 L156 98", class: "grokky-x" }));
+    svg.append(svgNode("path", { d: "M118 138 Q140 128 162 138", class: "grokky-mouth" }));
+  } else if (kind === "done") {
+    svg.append(brow(91, 58, -8));
+    svg.append(brow(155, 58, 8));
+    svg.append(svgNode("path", { d: "M92 86 Q108 70 124 86", class: "grokky-lid" }));
+    svg.append(svgNode("path", { d: "M156 86 Q172 70 188 86", class: "grokky-lid" }));
+    svg.append(svgNode("path", { d: "M112 132 Q140 154 168 132", class: "grokky-mouth" }));
+  } else if (kind === "waiting_on_you") {
+    svg.append(brow(90, 48, 12));
+    svg.append(brow(156, 48, -12));
+    svg.append(svgNode("rect", { x: 93, y: 62, width: 30, height: 50, rx: 15, class: "grokky-eye" }));
+    svg.append(svgNode("rect", { x: 157, y: 62, width: 30, height: 50, rx: 15, class: "grokky-eye" }));
+    svg.append(svgNode("circle", { cx: 140, cy: 138, r: 8, class: "grokky-mouth-o" }));
+  } else if (kind === "working" || kind === "thinking") {
+    svg.append(brow(91, 54, 0));
+    svg.append(brow(155, 50, -10));
+    svg.append(svgNode("rect", { x: 93, y: 74, width: 30, height: 28, rx: 14, class: "grokky-eye" }));
+    svg.append(svgNode("rect", { x: 157, y: 74, width: 30, height: 28, rx: 14, class: "grokky-eye" }));
+    svg.append(svgNode("path", { d: "M118 136 H162", class: "grokky-mouth" }));
+  } else if (kind === "sleeping") {
+    svg.append(svgNode("path", { d: "M92 86 H124", class: "grokky-lid" }));
+    svg.append(svgNode("path", { d: "M156 86 H188", class: "grokky-lid" }));
+  } else {
+    svg.append(brow(91, 52, -4));
+    svg.append(brow(155, 52, 4));
+    svg.append(svgNode("rect", { x: 93, y: 64, width: 30, height: 46, rx: 15, class: "grokky-eye" }));
+    svg.append(svgNode("rect", { x: 157, y: 64, width: 30, height: 46, rx: 15, class: "grokky-eye" }));
+    svg.append(svgNode("path", { d: "M114 132 Q140 150 166 132", class: "grokky-mouth" }));
+  }
+  return svg;
+}
+
 function planGrid(n, hasClock, colsHint, rowsHint) {
   const cols = Number.isInteger(colsHint) && colsHint > 0 ? colsHint : null;
   const rows = Number.isInteger(rowsHint) && rowsHint > 0 ? rowsHint : null;
@@ -502,6 +596,8 @@ class Board {
     this.clockTile = null;
     this.clockWidget = null;
     this.liveCache = {};
+    this.fleet = { bots: [], waiting: [], grokky: { face: "idle", line: "All quiet", waiting_count: 0 } };
+    this.grokkyFace = "";
     this.timerStarts = {};
     this.analogNodes = [];
     this.worldNodes = [];
@@ -645,6 +741,11 @@ class Board {
       const rem = remainingTo(node.target);
       node.value.textContent = rem.text;
     }
+    for (const node of this.nextNodes || []) {
+      if (node.when) node.when.textContent = untilLabel(node.start);
+    }
+    this.paintFleetTimes();
+    this.blinkGrokky();
     for (const node of this.timerNodes) {
       const started = this.timerStarts[node.id] || Date.now();
       const total = (Number(node.minutes) || 25) * 60;
@@ -663,8 +764,20 @@ class Board {
     this.fit();
   }
 
+  setFleet(payload) {
+    this.fleet = payload && typeof payload === "object" ? payload : this.fleet;
+    const signature = JSON.stringify({ widgets: this._lastWidgets || [], theme: this.themeId, cols: this.gridCols, rows: this.gridRows, fleet: this.fleet });
+    if (signature === this.drawn) {
+      this.paintFleetTimes();
+      return;
+    }
+    this.drawn = null;
+    if (this._lastWidgets) this.setWidgets(this._lastWidgets);
+  }
+
   setWidgets(widgets) {
-    const signature = JSON.stringify({ widgets, theme: this.themeId, cols: this.gridCols, rows: this.gridRows });
+    this._lastWidgets = widgets;
+    const signature = JSON.stringify({ widgets, theme: this.themeId, cols: this.gridCols, rows: this.gridRows, fleet: this.fleet });
     if (signature === this.drawn) return false;
     this.drawn = signature;
     this.render(widgets);
@@ -673,9 +786,8 @@ class Board {
 
   render(widgets) {
     const enabled = sortWidgets(widgets).filter((w) => w.enabled !== false);
-    const clock = enabled.find((w) => w.type === "clock");
     const stats = enabled.find((w) => w.type === "stats");
-    const rest = enabled.filter((w) => w !== clock && w !== stats);
+    const rest = enabled.filter((w) => w !== stats);
 
     this.renderStats(stats && Array.isArray(stats.fields) ? stats.fields : []);
 
@@ -688,35 +800,26 @@ class Board {
     this.analogNodes = [];
     this.worldNodes = [];
     this.countdownNodes = [];
+    this.nextNodes = [];
+    this.fleetNodes = [];
+    this.grokkyTile = null;
     this.timerNodes = [];
     for (const timer of this._embedTimers || []) clearInterval(timer);
     this._embedTimers = [];
 
-    const plan = planGrid(rest.length, Boolean(clock), this.gridCols, this.gridRows);
+    const onlyClock = rest.length === 1 && rest[0].type === "clock";
+    const plan = planGrid(rest.length, false, this.gridCols, this.gridRows);
+    if (onlyClock) plan.hero = "full";
     this.plan = plan;
     grid.style.gridTemplateColumns = `repeat(${plan.cols}, minmax(0, 1fr))`;
-    if (plan.hero === "row") {
-      grid.style.gridTemplateRows = `minmax(0, ${plan.heroFr}fr) repeat(${plan.rows}, minmax(0, 1fr))`;
-    } else if (plan.hero === "full") {
+    if (plan.hero === "full") {
       grid.style.gridTemplateRows = "minmax(0, 1fr)";
     } else {
       grid.style.gridTemplateRows = `repeat(${Math.max(1, plan.rows)}, minmax(0, 1fr))`;
     }
 
-    if (clock) {
-      const tile = this.renderClockTile(clock);
-      if (plan.hero === "row" || plan.hero === "full") tile.style.gridColumn = "1 / -1";
-      else {
-        const span = clampSpan(clock.col_span) || plan.heroSpan || 1;
-        tile.style.gridColumn = `span ${span}`;
-        if (clampSpan(clock.row_span) > 1) tile.style.gridRow = `span ${clampSpan(clock.row_span)}`;
-      }
-      stampOwner(tile, clock);
-      grid.append(tile);
-    }
-
     for (const widget of rest) {
-      const tile = this.renderWidget(widget);
+      const tile = widget.type === "clock" ? this.renderClockTile(widget, onlyClock) : this.renderWidget(widget);
       if (!tile) continue;
       const cs = clampSpan(widget.col_span);
       const rs = clampSpan(widget.row_span);
@@ -726,7 +829,7 @@ class Board {
       grid.append(tile);
     }
 
-    if (!clock && rest.length === 0) grid.append(el("p", "empty-hint", "No tiles"));
+    if (rest.length === 0) grid.append(el("p", "empty-hint", "No tiles"));
     this.paintClock();
     if (this.status) this.paintStats(this.status);
     this.fit();
@@ -746,8 +849,8 @@ class Board {
     }
   }
 
-  renderClockTile(widget) {
-    const tile = el("section", "tile hero clock-tile");
+  renderClockTile(widget, hero) {
+    const tile = el("section", hero ? "tile hero clock-tile" : "tile clock-tile compact");
     tile.dataset.widgetId = widget.id || "clock";
     this.clockWidget = widget;
     const fit = el("div", "clock-fit");
@@ -790,8 +893,6 @@ class Board {
         return this.renderWeather(widget);
       case "countdown":
         return this.renderCountdown(widget);
-      case "calendar":
-        return this.renderLiveList(widget, "calendar");
       case "rss":
         return this.renderLiveList(widget, "rss");
       case "github":
@@ -806,6 +907,14 @@ class Board {
         return this.renderStatus(widget);
       case "theme_card":
         return this.renderThemeCard(widget);
+      case "waiting":
+        return this.renderWaiting(widget);
+      case "fleet":
+        return this.renderFleet(widget);
+      case "grokky":
+        return this.renderGrokky(widget);
+      case "calendar":
+        return this.renderNext(widget);
       default:
         return TILE_RENDERERS.has(widget.type) ? this.renderCatalogTile(widget) : null;
     }
@@ -1126,6 +1235,172 @@ class Board {
     return tile;
   }
 
+  renderWaiting(widget) {
+    const tile = el("section", "tile waiting");
+    tile.dataset.widgetId = widget.id || "";
+    tile.append(el("p", "eyebrow", widget.title || "Needs you"));
+    const body = el("div", "tile-body");
+    const items = Array.isArray(this.fleet.waiting) ? this.fleet.waiting : [];
+    if (!items.length) {
+      body.append(el("p", "waiting-empty", "Nothing waiting"));
+    } else {
+      const list = el("div", "waiting-list");
+      for (const item of items) {
+        const row = el("button", "waiting-row");
+        row.type = "button";
+        row.dataset.source = item.source || "";
+        const who = el("p", "waiting-who", item.source || "Bot");
+        const ask = el("p", "waiting-ask", item.text || "");
+        const age = el("p", "waiting-age", waitLabel(item.age_sec));
+        age.dataset.posted = item.posted_at || "";
+        row.append(who, ask, age);
+        if (!this.options.preview) {
+          row.addEventListener("click", () => this.ackWaiting(item.source));
+        }
+        list.append(row);
+        this.fleetNodes.push({ age, posted: item.posted_at, kind: "wait" });
+      }
+      body.append(list);
+    }
+    tile.append(body);
+    return tile;
+  }
+
+  renderFleet(widget) {
+    const tile = el("section", "tile fleet");
+    tile.dataset.widgetId = widget.id || "";
+    tile.append(el("p", "eyebrow", widget.title || "Fleet"));
+    const body = el("div", "tile-body");
+    const bots = Array.isArray(this.fleet.bots) ? this.fleet.bots.slice() : [];
+    bots.sort((a, b) => String(b.posted_at || "").localeCompare(String(a.posted_at || "")));
+    if (!bots.length) {
+      body.append(el("p", "fleet-empty", "No bot posts yet"));
+    } else {
+      const list = el("div", "fleet-list");
+      if (clampSpan(widget.col_span) > 1) list.classList.add("two-col");
+      const now = Date.now();
+      for (const bot of bots) {
+        const row = el("div", "fleet-row");
+        if (bot.stale) row.classList.add("is-stale");
+        if (bot.state === "error") row.classList.add("is-error");
+        if (bot.state === "done") {
+          const age = Math.max(0, (now - Date.parse(bot.posted_at || "")) / 1000);
+          row.style.opacity = String(Math.max(0.38, 1 - age / 14400));
+        }
+        const who = el("p", "fleet-who", bot.source || "Bot");
+        const line = el("p", "fleet-line", bot.text || "");
+        const age = el("p", "fleet-age", relativeAge(bot.age_sec));
+        row.append(who, line, age);
+        list.append(row);
+        this.fleetNodes.push({ age, posted: bot.posted_at, kind: "fleet" });
+      }
+      body.append(list);
+    }
+    tile.append(body);
+    return tile;
+  }
+
+  renderGrokky(widget) {
+    const tile = el("section", "tile grokky");
+    tile.dataset.widgetId = widget.id || "";
+    const grokky = this.fleet.grokky || {};
+    const face = grokky.face || "idle";
+    const line = grokky.line || "All quiet";
+    const body = el("div", "tile-body grokky-body");
+    const stage = el("div", "grokky-stage");
+    stage.append(grokkyFaceSvg(face));
+    const bubble = el("p", "grokky-line", line);
+    body.append(stage, bubble);
+    tile.append(body);
+    this.grokkyTile = tile;
+    if (this.grokkyFace && this.grokkyFace !== face) {
+      tile.classList.add("grokky-bounce");
+    }
+    this.grokkyFace = face;
+    if (!this.options.preview) {
+      tile.addEventListener("click", () => this.focusWaiting());
+    }
+    return tile;
+  }
+
+  renderNext(widget) {
+    const tile = el("section", "tile next");
+    tile.dataset.widgetId = widget.id || "";
+    tile.append(el("p", "eyebrow", widget.title || "Next"));
+    const body = el("div", "tile-body");
+    tile.append(body);
+    tile._livePaint = (payload) => {
+      clear(body);
+      this.nextNodes = this.nextNodes.filter((node) => node.tile !== tile);
+      const events = payload && Array.isArray(payload.events) ? payload.events : [];
+      if (!payload || payload.ok === false) {
+        body.append(el("p", "next-empty", "Calendar unavailable"));
+        return;
+      }
+      if (!events.length) {
+        body.append(el("p", "next-empty", "Nothing coming up"));
+        return;
+      }
+      for (const event of events.slice(0, 2)) {
+        const row = el("div", "next-row");
+        const when = el("p", "next-when", untilLabel(event.start));
+        const title = el("p", "next-title", event.title || "Meeting");
+        const stamp = el("p", "next-stamp", event.when || "");
+        row.append(when, title, stamp);
+        body.append(row);
+        this.nextNodes.push({ tile, when, start: event.start });
+      }
+    };
+    if (this.liveCache[widget.id]) tile._livePaint(this.liveCache[widget.id]);
+    else tile._livePaint({ ok: true, events: [] });
+    return tile;
+  }
+
+  paintFleetTimes() {
+    const now = Date.now();
+    for (const node of this.fleetNodes || []) {
+      const posted = Date.parse(node.posted || "");
+      if (!Number.isFinite(posted)) continue;
+      const age = Math.max(0, (now - posted) / 1000);
+      node.age.textContent = node.kind === "wait" ? waitLabel(age) : relativeAge(age);
+    }
+  }
+
+  blinkGrokky() {
+    if (!this.grokkyTile) return;
+    if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const eyes = this.grokkyTile.querySelectorAll(".grokky-eye");
+    if (!eyes.length) return;
+    if (this._blinkAt && Date.now() < this._blinkAt) return;
+    this._blinkAt = Date.now() + 2800 + Math.floor(Math.random() * 2400);
+    for (const eye of eyes) eye.classList.add("is-blink");
+    setTimeout(() => {
+      for (const eye of eyes) eye.classList.remove("is-blink");
+    }, 140);
+  }
+
+  async ackWaiting(source) {
+    if (!source) return;
+    try {
+      const res = await fetch("/api/fleet/ack", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ source }),
+      });
+      if (!res.ok) return;
+      this.setFleet(await res.json());
+    } catch (_err) {
+      /* tap is optional */
+    }
+  }
+
+  focusWaiting() {
+    const tile = this.grid.querySelector(".tile.waiting");
+    if (!tile) return;
+    tile.classList.add("is-focus");
+    setTimeout(() => tile.classList.remove("is-focus"), 2400);
+  }
+
   /* ---------- fitting ---------- */
 
   fit() {
@@ -1205,7 +1480,8 @@ class Board {
     }
 
     if (!this.hmNode || !this.secNode || !this.dateNode) return;
-    const cap = (this.plan && this.plan.hero === "full" ? 380 : 300) * u;
+    const compact = this.clockTile && this.clockTile.classList.contains("compact");
+    const cap = (this.plan && this.plan.hero === "full" ? 380 : compact ? 92 : 300) * u;
     const apply = (s, side) => {
       fit.classList.toggle("side", side);
       this.hmNode.style.fontSize = `${s}px`;
@@ -1668,6 +1944,29 @@ function startKiosk() {
 
   let checked = false;
 
+  const warnedMeetings = new Set();
+  function maybeWarnMeeting(payload) {
+    const events = payload && Array.isArray(payload.events) ? payload.events : [];
+    const next = events[0];
+    if (!next || !next.start) return;
+    const sec = next.start - Date.now() / 1000;
+    if (sec > 300 || sec < 15) return;
+    const key = `${next.start}:${next.title || ""}`;
+    if (warnedMeetings.has(key)) return;
+    warnedMeetings.add(key);
+    fetch("/api/flash", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        source: "Calendar",
+        title: "Starting soon",
+        body: `${next.title || "The next meeting"} starts in a few minutes.`,
+        level: "warning",
+        duration: 30,
+      }),
+    }).catch(() => {});
+  }
+
   async function refreshLive() {
     const live = widgets.filter((w) => w.enabled !== false && LIVE_TYPES.has(w.type));
     await Promise.all(
@@ -1677,6 +1976,7 @@ function startKiosk() {
           if (!res.ok) return;
           const data = await res.json();
           board.setLiveData(w.id, data);
+          if (w.type === "calendar") maybeWarnMeeting(data);
         } catch (_err) {
           /* soft fail */
         }
@@ -1686,15 +1986,17 @@ function startKiosk() {
 
   async function refresh() {
     try {
-      const [statusResponse, widgetResponse, configResponse] = await Promise.all([
+      const [statusResponse, widgetResponse, configResponse, fleetResponse] = await Promise.all([
         fetch("/api/status", { cache: "no-store" }),
         fetch("/api/widgets", { cache: "no-store" }),
         fetch("/api/config", { cache: "no-store" }),
+        fetch("/api/fleet", { cache: "no-store" }),
       ]);
       if (!statusResponse.ok || !widgetResponse.ok) throw new Error("refresh failed");
       const status = await statusResponse.json();
       const body = await widgetResponse.json();
       const config = configResponse.ok ? await configResponse.json() : {};
+      const fleet = fleetResponse.ok ? await fleetResponse.json() : null;
       if (tilesReady && status.tiles_version != null && status.tiles_version !== tileCatalogVersion) {
         tilesReady = false;
         dropTileCatalog();
@@ -1719,6 +2021,7 @@ function startKiosk() {
       }
       board.paintStats(status);
       widgets = Array.isArray(body.widgets) ? body.widgets : [];
+      if (fleet) board.setFleet(fleet);
       board.setWidgets(widgets);
       root.classList.remove("stale");
     } catch (_err) {
@@ -1788,6 +2091,9 @@ const EDITABLE = {
   weather: ["latitude", "longitude", "label", "units", "col_span", "row_span"],
   countdown: ["title", "target", "label", "col_span", "row_span"],
   calendar: ["title", "url", "limit", "col_span", "row_span"],
+  waiting: ["title", "col_span", "row_span"],
+  fleet: ["title", "col_span", "row_span"],
+  grokky: ["title", "col_span", "row_span"],
   github: ["title", "repos", "col_span", "row_span"],
   embed: ["title", "url", "refresh_sec", "col_span", "row_span"],
   rss: ["title", "url", "limit", "col_span", "row_span"],
@@ -1857,6 +2163,9 @@ function blankWidget(type) {
       row_span: 1,
     },
     theme_card: { type: "theme_card", image: "default", caption: "Theme art", col_span: 1, row_span: 1 },
+    waiting: { type: "waiting", title: "Needs you", managed_by: "bots", col_span: 2, row_span: 2 },
+    fleet: { type: "fleet", title: "Fleet", managed_by: "bots", col_span: 2, row_span: 1 },
+    grokky: { type: "grokky", title: "Grokky", managed_by: "bots", col_span: 1, row_span: 1 },
   };
   const meta = TILE_CATALOG.get(type);
   if (meta) return JSON.parse(JSON.stringify({ type, ...meta.example, col_span: meta.col_span || 1, row_span: meta.row_span || 1 }));
@@ -2033,6 +2342,8 @@ function sanitize(widget) {
     singleField("image", 64, "Image", false);
     if (!w.image) w.image = "default";
     singleField("caption", LIMITS.caption, "Caption", false);
+  } else if (widget.type === "waiting" || widget.type === "fleet" || widget.type === "grokky") {
+    singleField("title", LIMITS.title, "Title", false);
   } else {
     errors.push(`Unknown type ${widget.type}`);
   }
@@ -2660,7 +2971,7 @@ function startConfigurator() {
     const list = ALL_TYPES.filter(knownType).concat([...TILE_CATALOG.keys()].filter((t) => !ALL_TYPES.includes(t)));
     for (const type of list) {
       const meta = TILE_CATALOG.get(type);
-      const b = el("button", null, meta && !ALL_TYPES.includes(type) ? meta.name : type.replace(/_/g, " "));
+      const b = el("button", null, meta && !ALL_TYPES.includes(type) ? meta.name : TYPE_LABELS[type] || type.replace(/_/g, " "));
       if (meta) b.title = meta.description;
       b.addEventListener("click", () => addBlank(type));
       gallery.append(b);
@@ -2725,9 +3036,9 @@ function startConfigurator() {
 
   function orderedLive() {
     const l = live();
-    const head = l.filter((e) => e.w.type === "clock" || e.w.type === "stats");
-    const rest = l.filter((e) => e.w.type !== "clock" && e.w.type !== "stats");
-    return head.concat(rest);
+    const head = l.filter((e) => e.w.type === "stats");
+    const rest = l.filter((e) => e.w.type !== "stats");
+    return rest.concat(head);
   }
 
   function problems() {
@@ -2753,6 +3064,9 @@ function startConfigurator() {
     if (w.type === "clock") return "Clock";
     if (w.type === "stats") return "Stats";
     if (w.type === "worldclocks") return "World clocks";
+    if (w.type === "waiting") return oneLine(w.title) || "Needs you";
+    if (w.type === "fleet") return oneLine(w.title) || "Fleet";
+    if (w.type === "grokky") return oneLine(w.title) || "Grokky";
     if (w.type === "theme_card") return oneLine(w.caption) || "Theme card";
     if (isCatalogType(w.type)) {
       const key = catalogTitleKey(w.type);
@@ -2893,7 +3207,7 @@ function startConfigurator() {
   }
 
   function canvasEntries() {
-    return orderedLive().filter((e) => e.w.enabled !== false && e.w.type !== "clock" && e.w.type !== "stats");
+    return orderedLive().filter((e) => e.w.enabled !== false && e.w.type !== "stats");
   }
 
   function placeCanvasBox(box, rect, origin) {
@@ -3244,7 +3558,7 @@ function startConfigurator() {
   function renderCards() {
     clear(cards);
     const ordered = S.entries.slice().sort((a, b) => {
-      const rank = (e) => (e.w.type === "clock" ? 0 : e.w.type === "stats" ? 1 : 2);
+      const rank = (e) => (e.w.type === "stats" ? 1 : 0);
       return rank(a) - rank(b) || S.entries.indexOf(a) - S.entries.indexOf(b);
     });
     let liveIndex = 0;
@@ -3260,7 +3574,7 @@ function startConfigurator() {
 
   function renderCard(entry, over, showPicker) {
     const card = el("div", "cfg-card");
-    const fixed = entry.w.type === "clock" || entry.w.type === "stats";
+    const fixed = entry.w.type === "stats";
     if (entry.w.managed_by) card.classList.add("is-managed");
     if (!entry.origId) card.classList.add("is-new");
     else if (changedKeys(entry).length) card.classList.add("is-changed");
@@ -3642,6 +3956,8 @@ function startConfigurator() {
     } else if (w.type === "theme_card") {
       box.append(field("Image id", input("image", 64)));
       box.append(field("Caption", input("caption", LIMITS.caption)));
+    } else if (w.type === "waiting" || w.type === "fleet" || w.type === "grokky") {
+      box.append(field("Title", input("title", LIMITS.title)));
     }
 
     const ownerControl = renderOwnerControl(entry, onChange, snapOnce);
@@ -3944,6 +4260,21 @@ function startConfigurator() {
     return data;
   }
 
+  async function refreshPreviewLive() {
+    const widgets = live()
+      .map((e) => e.w)
+      .filter((w) => w.enabled !== false && LIVE_TYPES.has(w.type) && w.id);
+    await Promise.all(
+      widgets.map(async (w) => {
+        try {
+          board.setLiveData(w.id, await api("GET", `/api/widget-data/${encodeURIComponent(w.id)}`));
+        } catch (_err) {
+          /* preview stays on the empty state */
+        }
+      }),
+    );
+  }
+
   async function load() {
     try {
       await loadTileCatalog();
@@ -3967,6 +4298,11 @@ function startConfigurator() {
     board.applyConfig({ ...s, ...c });
     await board.applyTheme(c.theme || s.theme);
     board.paintStats(s);
+    try {
+      board.setFleet(await api("GET", "/api/fleet"));
+    } catch (_err) {
+      /* fleet is optional on older boards */
+    }
     S.entries = sortWidgets(S.server).map((x) => {
       S.key += 1;
       return { key: S.key, origId: x.id, w: JSON.parse(JSON.stringify(x)), deleted: false, notes: [], group: null, open: false };
@@ -3975,6 +4311,7 @@ function startConfigurator() {
     renderThemes();
     renderTimezone();
     renderCards();
+    refreshPreviewLive();
   }
 
   async function apply() {

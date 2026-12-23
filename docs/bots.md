@@ -42,7 +42,7 @@ When the configurator gets a `409`, it keeps your edits and shows a notice with 
 
 ## Posting from scripts and bots
 
-`POST /api/widgets/{id}/post` with `{"source": "...", "text": "..."}` puts a new line at the top of a list tile.
+`POST /api/widgets/{id}/post` with `{"source": "...", "text": "..."}` puts a new line at the top of a list tile. Optional `state` is `needs_you`, `error`, `working`, `done`, or `idle`. The post also updates that bot on the fleet, which feeds Needs you, Fleet, and Grokky.
 
 ```bash
 curl -sS -X POST http://127.0.0.1:8730/api/widgets/botstatus/post \
@@ -89,22 +89,24 @@ Assistants that speak MCP can call `post_flash` with the same fields. [mcp.md](m
 
 ## How to get your bot to update your Deskboard
 
-1. Create a list tile for your bots and mark it managed, for example `botstatus` with `"managed_by": "bots"`.
+1. Keep the default Needs you, Fleet, and Grokky tiles, or create a list tile for your bots and mark it managed, for example `botstatus` with `"managed_by": "bots"`.
 2. Make sure the machine the bot runs on can reach the board, on loopback or over your tailnet.
 3. Give the bot the curl call or `scripts/post.sh`, and paste the prompt below into its instructions.
 
 The call your bot runs
 
 ```bash
-curl -sS -X POST http://<your-board-url>:8730/api/widgets/botstatus/post \
+curl -sS -X POST http://<your-board-url>:8730/api/fleet \
   -H 'Content-Type: application/json' \
-  -d '{"source": "<bot name>", "text": "<one short line>"}'
+  -d '{"source": "<bot name>", "text": "<one short line>", "state": "needs_you"}'
 ```
 
 Or, from a checkout of this repo
 
 ```bash
-DESKBOARD_URL=http://<your-board-url>:8730 scripts/post.sh botstatus "<bot name>" "<one short line>"
+curl -sS -X POST http://<your-board-url>:8730/api/fleet \
+  -H 'Content-Type: application/json' \
+  -d '{"source": "<bot name>", "text": "<one short line>"}'
 ```
 
 Prompt for any AI assistant (copy the whole block)
@@ -114,26 +116,27 @@ You can post short status lines to my Deskboard, a screen on my desk.
 
 To post, run exactly this command, filling in your name and one line of text:
 
-curl -sS -X POST http://<your-board-url>:8730/api/widgets/botstatus/post \
+curl -sS -X POST http://<your-board-url>:8730/api/fleet \
   -H 'Content-Type: application/json' \
-  -d '{"source": "<your name>", "text": "<one short line>"}'
+  -d '{"source": "<your name>", "text": "<one short line>", "state": "needs_you"}'
 
 Rules:
 - Plain text only. No markdown, no links, no emoji codes, no newlines.
 - Never include secrets, passwords, tokens, codes, account numbers, or private mail. Every device on my network can read the board.
-- Only post to tiles marked "managed_by": "bots". Today that is botstatus.
+- Post to /api/fleet. If a list tile named botstatus is still on the board, posting there also updates the fleet.
 - Never create, delete, hide, resize, or reorder tiles. Never call any other Deskboard route that changes something.
 - Keep each line under 60 characters. Say what happened and what I need to do, if anything.
+- If you can, send state as needs_you, error, working, done, or idle. If you omit it, the board reads the line.
 - Post when a job finishes, when a job fails, or when something needs me. Do not post routine progress, and do not post the same thing twice.
-- If the command returns 404, the tile is hidden or gone. Stop posting and tell me in chat.
+- If the command returns 404, stop posting and tell me in chat.
 
 Example:
-curl -sS -X POST http://<your-board-url>:8730/api/widgets/botstatus/post \
+curl -sS -X POST http://<your-board-url>:8730/api/fleet \
   -H 'Content-Type: application/json' \
-  -d '{"source": "Inbox bot", "text": "3 invoices need approval today"}'
+  -d '{"source": "Inbox bot", "text": "3 invoices need approval today", "state": "needs_you"}'
 ```
 
-The example shows up on the board as `4:12 PM  Inbox bot  3 invoices need approval today`.
+The example shows up on Needs you as Inbox bot, the ask, and how long it has waited.
 
 Assistants that speak MCP can skip the shell command. Run the Deskboard MCP server in `mcp/` and the assistant gets a `post_status` tool with the same rules built in. [mcp.md](mcp.md) has setup for Cursor, Claude Desktop, and other stdio clients.
 

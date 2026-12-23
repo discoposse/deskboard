@@ -1,9 +1,12 @@
 {
   "widgets": [
-    {"id": "clock", "type": "clock", "enabled": true, "order": 0, "style": "digital", "show_seconds": true, "show_date": true, "col_span": 1, "row_span": 1},
-    {"id": "stats", "type": "stats", "enabled": true, "order": 10, "fields": ["temp", "load", "free", "up"], "col_span": 1, "row_span": 1},
-    {"id": "focus", "type": "note", "enabled": true, "order": 20, "title": "Focus", "text": "Keep every tile inside the screen.", "col_span": 1, "row_span": 1},
-    {"id": "today", "type": "list", "enabled": true, "order": 30, "title": "Today", "items": ["Write docs", "Run overflow checks", "Ship screenshots"], "col_span": 1, "row_span": 1},
-    {"id": "metric1", "type": "metric", "enabled": true, "order": 40, "label": "Open", "value": "12", "hint": "issues", "trend": "-2", "col_span": 1, "row_span": 1}
+    {"id": "waiting", "type": "waiting", "enabled": true, "order": 0, "title": "Needs you", "managed_by": "bots", "col_span": 2, "row_span": 2},
+    {"id": "next", "type": "calendar", "enabled": true, "order": 10, "title": "Next", "url": "/media/sample-meetings.ics", "limit": 2, "col_span": 2, "row_span": 1},
+    {"id": "grokky", "type": "grokky", "enabled": true, "order": 20, "title": "Grokky", "managed_by": "bots", "col_span": 1, "row_span": 1},
+    {"id": "clock", "type": "clock", "enabled": true, "order": 30, "style": "digital", "show_seconds": false, "show_date": true, "col_span": 1, "row_span": 1},
+    {"id": "fleet", "type": "fleet", "enabled": true, "order": 40, "title": "Fleet", "managed_by": "bots", "col_span": 2, "row_span": 1},
+    {"id": "weather", "type": "weather", "enabled": true, "order": 50, "latitude": 12.34, "longitude": 56.78, "label": "Sample City", "units": "metric", "col_span": 1, "row_span": 1},
+    {"id": "stars", "type": "github", "enabled": true, "order": 60, "title": "Stars", "repos": ["example/deskboard"], "col_span": 1, "row_span": 1},
+    {"id": "stats", "type": "stats", "enabled": true, "order": 70, "fields": ["temp", "load", "free", "up"], "col_span": 1, "row_span": 1}
   ]
 }

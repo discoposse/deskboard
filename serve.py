@@ -20,6 +20,7 @@ from urllib.parse import unquote, urlparse
 
 from deskboard_config import load_config, public_config, resolved_timezone, update_config
 from flashes import FlashError, list_flashes, post_flash
+from fleet import FleetError, ack as fleet_ack, read as fleet_read, record as fleet_record, set_grokky
 from fetches import (
     calendar_payload,
     github_payload,
@@ -67,6 +68,7 @@ TYPES_BY_EXT = {
     ".woff2": "font/woff2",
     ".txt": "text/plain; charset=utf-8",
     ".md": "text/plain; charset=utf-8",
+    ".ics": "text/calendar; charset=utf-8",
 }
 
 
@@ -274,6 +276,10 @@ def api_index() -> dict:
             "POST /api/flash",
             "GET /api/widget-data/{id}",
             "GET /api/github",
+            "GET /api/fleet",
+            "POST /api/fleet",
+            "POST /api/fleet/ack",
+            "POST /api/grokky",
         ],
     }
 
@@ -290,6 +296,44 @@ def parse_if_match(value: str | None):
     if not raw.isdigit():
         raise WidgetError("If-Match must be a layout revision number")
     return int(raw)
+
+
+def _fleet_post(data: dict) -> dict:
+    extra = sorted(set(data) - {"source", "text", "state"})
+    if extra:
+        raise FleetError("unknown fields: " + ", ".join(extra))
+    source = data.get("source") or "Bot"
+    text = data.get("text")
+    state = data.get("state")
+    if not isinstance(source, str) or not isinstance(text, str):
+        raise FleetError('body must be {"source": "...", "text": "..."}')
+    return fleet_record(source, text, state if isinstance(state, str) else None)
+
+
+def _fleet_ack(data: dict) -> dict:
+    extra = sorted(set(data) - {"source"})
+    if extra:
+        raise FleetError("unknown fields: " + ", ".join(extra))
+    source = data.get("source")
+    if not isinstance(source, str):
+        raise FleetError('body must be {"source": "..."}')
+    return fleet_ack(source)
+
+
+def _grokky_post(data: dict) -> dict:
+    extra = sorted(set(data) - {"face", "line", "clear"})
+    if extra:
+        raise FleetError("unknown fields: " + ", ".join(extra))
+    clear = data.get("clear", False)
+    if not isinstance(clear, bool):
+        raise FleetError("clear must be true or false")
+    face = data.get("face")
+    line = data.get("line")
+    if face is not None and not isinstance(face, str):
+        raise FleetError("face must be text")
+    if line is not None and not isinstance(line, str):
+        raise FleetError("line must be text")
+    return set_grokky(face=face, line=line, clear=clear)
 
 
 def import_layout(data: dict, if_match=None) -> dict:
@@ -407,6 +451,8 @@ class Handler(BaseHTTPRequestHandler):
             self._error(exc.status, str(exc))
         except FlashError as exc:
             self._error(exc.status, str(exc))
+        except FleetError as exc:
+            self._error(exc.status, str(exc))
         except ValueError as exc:
             self._error(400, str(exc))
         except Exception as exc:
@@ -446,6 +492,21 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/api/github" and method == "GET":
             self._json(200, bulk_github(), head=head)
+            return
+        if path == "/api/fleet" and method == "GET":
+            self._json(200, fleet_read(), head=head)
+            return
+        if path == "/api/fleet" and method == "POST":
+            self._mutate(method, path, _fleet_post)
+            return
+        if path == "/api/fleet/ack" and method == "POST":
+            self._mutate(method, path, _fleet_ack)
+            return
+        if path == "/api/grokky" and method == "POST":
+            self._mutate(method, path, _grokky_post)
+            return
+        if path in ("/api/fleet", "/api/fleet/ack", "/api/grokky"):
+            self._error(405, "method not allowed")
             return
         base = parse_if_match(self.headers.get("If-Match")) if method in ("POST", "PUT", "PATCH", "DELETE") else None
         if path == "/api/widgets" and method == "GET":

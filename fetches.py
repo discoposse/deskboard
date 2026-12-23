@@ -158,16 +158,29 @@ def rss_payload(url: str, limit: int = 6) -> dict:
 
 def calendar_payload(url: str, limit: int = 5, board_tz: str = "UTC") -> dict:
     key = f"cal:{url}:{limit}:{board_tz}"
-    cached = _get_cached(key, 300)
+    cached = _get_cached(key, 60)
     if cached is not None:
         return cached
     try:
-        text = _http_get(url, timeout=10.0).decode("utf-8", errors="replace")
-        items = _parse_ics_upcoming(text, limit=limit, board_tz=board_tz)
-        payload = {"ok": True, "items": items}
-    except (OSError, urllib.error.URLError, TimeoutError, UnicodeError):
-        payload = {"ok": False, "items": []}
+        text = _read_calendar(url)
+        events = _parse_ics_events(text, limit=limit, board_tz=board_tz)
+        items = [f"{ev['when']}  {ev['title']}" for ev in events] or ["Nothing on the calendar"]
+        payload = {"ok": True, "items": items[:limit], "events": events[:limit]}
+    except (OSError, urllib.error.URLError, TimeoutError, UnicodeError, ValueError):
+        payload = {"ok": False, "items": [], "events": []}
     return _set_cached(key, payload)
+
+
+def _read_calendar(url: str) -> str:
+    if url.startswith("/media/") and url.endswith(".ics") and ".." not in url:
+        from deskboard_config import ROOT
+
+        path = (ROOT / "web" / url.lstrip("/")).resolve()
+        media = (ROOT / "web" / "media").resolve()
+        if media not in path.parents and path.parent != media:
+            raise ValueError("calendar path is outside media")
+        return path.read_text(encoding="utf-8")
+    return _http_get(url, timeout=10.0).decode("utf-8", errors="replace")
 
 
 def status_payload(targets: list[dict]) -> dict:
@@ -209,6 +222,13 @@ def _board_zone(name: str):
 
 
 def _parse_ics_upcoming(text: str, limit: int, board_tz: str, now: datetime | None = None) -> list[str]:
+    events = _parse_ics_events(text, limit=limit, board_tz=board_tz, now=now)
+    if not events:
+        return ["Nothing on the calendar"]
+    return [f"{ev['when']}  {ev['title']}" for ev in events]
+
+
+def _parse_ics_events(text: str, limit: int, board_tz: str, now: datetime | None = None) -> list[dict]:
     # Lightweight ICS reader for VEVENT summaries in the next 14 days.
     unfolded = text.replace("\r\n", "\n").replace("\r", "\n")
     unfolded = re.sub(r"\n[ \t]", "", unfolded)
@@ -233,24 +253,55 @@ def _parse_ics_upcoming(text: str, limit: int, board_tz: str, now: datetime | No
             cur["SUMMARY"] = value.replace("\\n", " ").replace("\\,", ",").replace("\\;", ";").strip()
         elif prop == "STATUS":
             cur["STATUS"] = value.upper()
+        elif prop == "RRULE":
+            cur["RRULE"] = value.upper()
     moment = now or datetime.now(timezone.utc)
     if moment.tzinfo is None:
         moment = moment.replace(tzinfo=timezone.utc)
     zone = _board_zone(board_tz)
     horizon = moment.timestamp() + 14 * 86400
-    items = []
+    found = []
     for ev in events:
         if ev.get("STATUS") == "CANCELLED":
             continue
         stamp = _ics_to_epoch(ev["DTSTART"], board_tz)
-        if stamp is None or stamp > horizon or stamp + 86400 < moment.timestamp():
+        if stamp is None:
             continue
-        when = datetime.fromtimestamp(stamp, tz=zone).strftime("%a %H:%M")
-        items.append(f"{when}  {ev['SUMMARY'][:60]}")
-    items.sort()
-    if not items:
-        return ["Nothing on the calendar"]
-    return items[:limit]
+        for occ in _expand_rrule(stamp, ev.get("RRULE"), moment.timestamp(), horizon):
+            if occ > horizon or occ + 86400 < moment.timestamp():
+                continue
+            when = datetime.fromtimestamp(occ, tz=zone).strftime("%a %H:%M")
+            found.append(
+                {
+                    "title": ev["SUMMARY"][:60],
+                    "when": when,
+                    "start": int(occ),
+                }
+            )
+    found.sort(key=lambda item: item["start"])
+    return found[:limit]
+
+
+def _expand_rrule(stamp: float, rule: str | None, now_ts: float, horizon: float) -> list[float]:
+    if not rule:
+        return [stamp]
+    parts = dict(item.split("=", 1) for item in rule.split(";") if "=" in item)
+    freq = parts.get("FREQ")
+    interval = int(parts.get("INTERVAL") or 1)
+    if freq not in ("DAILY", "WEEKLY") or interval < 1:
+        return [stamp]
+    step = 86400 * interval * (7 if freq == "WEEKLY" else 1)
+    occ = stamp
+    if occ + 86400 < now_ts:
+        missed = int((now_ts - occ) // step)
+        occ += missed * step
+        if occ + 86400 < now_ts:
+            occ += step
+    out = []
+    while occ <= horizon and len(out) < 16:
+        out.append(occ)
+        occ += step
+    return out or [stamp]
 
 
 def _ics_to_epoch(value: str, board_tz: str = "UTC") -> float | None:

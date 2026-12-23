@@ -2,6 +2,9 @@
 config.json
 widgets.json
 widgets.json.lock
+fleet.json
+fleet.json.lock
+fleet.tmp
 config.json.lock
 *.pyc
 __pycache__/
@@ -35,3 +38,4 @@ shots/tile-*.png
 !shots/README.md
 !shots/board-demo-*.png
 !shots/board-theme-*.png
+!shots/board-grokky-*.png

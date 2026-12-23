@@ -28,6 +28,10 @@ GET    /api/flash
 POST   /api/flash
 GET    /api/widget-data/{id}
 GET    /api/github
+GET    /api/fleet
+POST   /api/fleet
+POST   /api/fleet/ack
+POST   /api/grokky
 ```
 
 `GET /api` lists types, the widget cap, and routes.
@@ -52,7 +56,17 @@ Unknown fields are rejected. Send only the fields you mean to change on `PATCH`.
 
 `GET /api/widgets` returns `{"widgets": [...], "revision": 12, "layout_revision": 11}`. Widget responses carry the same numbers in `X-Deskboard-Revision` and `X-Deskboard-Layout-Revision`. Send `If-Match: <layout_revision>` on any widget write to make it conditional. A stale write gets `409` with `"stale": true` and changes nothing. Writes without a revision are not checked.
 
-`POST /api/widgets/{id}/post` with `{"source":"Backup","text":"Nightly backup finished"}` adds a timestamped line to the top of a list tile and keeps the newest `max_items`. It returns `404` for a missing or hidden tile and never creates one. See [bots.md](bots.md).
+`POST /api/widgets/{id}/post` with `{"source":"Backup","text":"Nightly backup finished"}` adds a timestamped line to the top of a list tile and keeps the newest `max_items`. Optional `state` is `needs_you`, `error`, `working`, `done`, or `idle`. The same post also updates that bot's fleet row. Waiting, fleet, and Grokky tiles accept the post and record the fleet row without a list line. It returns `404` for a missing or hidden tile and never creates one. See [bots.md](bots.md).
+
+## Fleet and Grokky
+
+`GET /api/fleet` returns each bot's latest line, the unacked needs you items, and the Grokky face.
+
+`POST /api/fleet` with `{"source":"Scout","text":"Draft needs a look","state":"needs_you"}` stores that bot's latest line. `state` is optional. If you omit it, the board classifies the line from its words.
+
+`POST /api/fleet/ack` with `{"source":"Scout"}` marks that bot's needs you line as seen.
+
+`POST /api/grokky` with `{"face":"waiting_on_you","line":"2 things need you"}` overrides the Grokky tile so it can mirror a physical desk display. `face` may be `idle`, `waiting_on_you`, `working`, `done`, `error`, `thinking`, or `sleeping`. Send `{"clear":true}` to follow fleet status again.
 
 ## Flash
 

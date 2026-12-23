@@ -73,6 +73,9 @@ class DiscoveryTests(CatalogCase):
         listed = self.w.types()
         self.assertEqual(listed.index("metric"), 5)
         self.assertEqual(listed[:5], ("clock", "worldclocks", "stats", "note", "markdown"))
+        self.assertIn("waiting", listed)
+        self.assertIn("fleet", listed)
+        self.assertIn("grokky", listed)
 
     def test_folder_without_render_is_skipped(self):
         root = self.tile_root()
@@ -214,6 +217,7 @@ class ValidationTests(CatalogCase):
         self.assertEqual(done[0]["value"], "1")
 
     def test_widget_cap_still_applies(self):
+        self.w.replace_widgets([{"id": "clock", "type": "clock"}, {"id": "stats", "type": "stats"}])
         self.write_config(max_widgets=3)
         for i in range(1):
             self.w.create_widget({"type": "metric", "id": f"m{i}", "label": "A", "value": "1"})

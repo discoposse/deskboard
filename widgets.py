@@ -46,8 +46,11 @@ BUILTIN_TYPES = (
     "timer",
     "status",
     "theme_card",
+    "waiting",
+    "fleet",
+    "grokky",
 )
-SINGLETONS = {"clock", "stats", "worldclocks"}
+SINGLETONS = {"clock", "stats", "worldclocks", "waiting", "fleet", "grokky"}
 TYPE_FIELDS = {
     "clock": {"style", "show_seconds", "show_date"},
     "worldclocks": {"cities", "style", "mark_markets"},
@@ -65,6 +68,9 @@ TYPE_FIELDS = {
     "timer": {"title", "minutes", "mode"},
     "status": {"title", "targets"},
     "theme_card": {"image", "caption"},
+    "waiting": {"title"},
+    "fleet": {"title"},
+    "grokky": {"title"},
 }
 COMMON_FIELDS = {"id", "type", "enabled", "order", "col_span", "row_span", "managed_by"}
 # Fields that place a tile on the board. Everything else is content.
@@ -113,12 +119,85 @@ OUTPUT_KEYS = (
 )
 
 DEFAULT_WIDGETS = [
-    {"id": "clock", "type": "clock", "enabled": True, "order": 0, "style": "digital", "show_seconds": True, "show_date": True},
+    {
+        "id": "waiting",
+        "type": "waiting",
+        "enabled": True,
+        "order": 0,
+        "title": "Needs you",
+        "managed_by": "bots",
+        "col_span": 2,
+        "row_span": 2,
+    },
+    {
+        "id": "next",
+        "type": "calendar",
+        "enabled": True,
+        "order": 10,
+        "title": "Next",
+        "url": "/media/sample-meetings.ics",
+        "limit": 2,
+        "col_span": 2,
+        "row_span": 1,
+    },
+    {
+        "id": "grokky",
+        "type": "grokky",
+        "enabled": True,
+        "order": 20,
+        "title": "Grokky",
+        "managed_by": "bots",
+        "col_span": 1,
+        "row_span": 1,
+    },
+    {
+        "id": "clock",
+        "type": "clock",
+        "enabled": True,
+        "order": 30,
+        "style": "digital",
+        "show_seconds": False,
+        "show_date": True,
+        "col_span": 1,
+        "row_span": 1,
+    },
+    {
+        "id": "fleet",
+        "type": "fleet",
+        "enabled": True,
+        "order": 40,
+        "title": "Fleet",
+        "managed_by": "bots",
+        "col_span": 2,
+        "row_span": 1,
+    },
+    {
+        "id": "weather",
+        "type": "weather",
+        "enabled": True,
+        "order": 50,
+        "latitude": 12.34,
+        "longitude": 56.78,
+        "label": "Sample City",
+        "units": "metric",
+        "col_span": 1,
+        "row_span": 1,
+    },
+    {
+        "id": "stars",
+        "type": "github",
+        "enabled": True,
+        "order": 60,
+        "title": "Stars",
+        "repos": ["example/deskboard"],
+        "col_span": 1,
+        "row_span": 1,
+    },
     {
         "id": "stats",
         "type": "stats",
         "enabled": True,
-        "order": 10,
+        "order": 70,
         "fields": ["temp", "load", "free", "up"],
     },
 ]
@@ -217,6 +296,7 @@ def types() -> tuple:
     extra = catalog().ids()
     ordered = [t for t in TYPE_ORDER if t in BUILTIN_TYPES or t in extra]
     ordered.extend(t for t in extra if t not in ordered)
+    ordered.extend(t for t in BUILTIN_TYPES if t not in ordered)
     return tuple(ordered)
 
 
@@ -396,9 +476,10 @@ def post_line(widget_id: str, data: dict) -> dict:
     max_items lines. Never creates a widget. A missing or hidden tile is 404."""
     if not isinstance(data, dict):
         raise WidgetError("body must be an object")
-    _reject_unknown(data, {"source", "text"})
+    _reject_unknown(data, {"source", "text", "state"})
     source = data.get("source")
     text = data.get("text")
+    state = data.get("state")
     if not isinstance(source, str) or not isinstance(text, str):
         raise WidgetError('body must be {"source": "...", "text": "..."}')
     if _has_control(source) or _has_control(text) or "\n" in source or "\n" in text or "\x7f" in source + text:
@@ -407,6 +488,17 @@ def post_line(widget_id: str, data: dict) -> dict:
     text = " ".join(text.split())
     if not source or not text:
         raise WidgetError("source and text must not be empty")
+    if state is not None and state != "":
+        if not isinstance(state, str):
+            raise WidgetError("state must be text")
+        try:
+            import fleet
+
+            state = fleet.classify(text, state)
+        except Exception as exc:
+            raise WidgetError(str(exc)) from exc
+    else:
+        state = None
     if len(source) > POST_SOURCE_MAX:
         source = source[: POST_SOURCE_MAX - 1].rstrip() + "…"
 
@@ -415,6 +507,11 @@ def post_line(widget_id: str, data: dict) -> dict:
         current = next((item for item in widgets if item["id"] == widget_id), None)
         if current is None or not current["enabled"]:
             raise WidgetError("widget not found", 404)
+        if current["type"] in ("waiting", "fleet", "grokky"):
+            import fleet
+
+            fleet.record(source, text, state)
+            return current
         if current["type"] != "list":
             raise WidgetError("only list tiles take posts", 409)
         stamp = _clock_stamp()
@@ -428,6 +525,9 @@ def post_line(widget_id: str, data: dict) -> dict:
         widgets.sort(key=_sort_key)
         # A post changes content only, so an open configurator stays current.
         _save(widgets, meta, layout=False)
+        import fleet
+
+        fleet.record(source, text, state)
         return widget
 
     return _transaction(run)
@@ -519,6 +619,9 @@ def _build(widget_type: str, data: dict, widget_id: str, order: int, previous: d
         "timer": _build_timer,
         "status": _build_status,
         "theme_card": _build_theme_card,
+        "waiting": _build_titled,
+        "fleet": _build_titled,
+        "grokky": _build_titled,
     }
     builders[widget_type](widget, data, previous)
     return _present(widget)
@@ -586,7 +689,7 @@ def _build_countdown(widget: dict, data: dict, previous: dict | None) -> None:
 
 def _build_calendar(widget: dict, data: dict, previous: dict | None) -> None:
     widget["title"] = _optional_text(data, previous, "title", 48)
-    widget["url"] = _http_url(data, previous, "url")
+    widget["url"] = _calendar_url(data, previous)
     widget["limit"] = _int_range(data, previous, "limit", 1, 12, 5)
 
 
@@ -629,6 +732,10 @@ def _build_status(widget: dict, data: dict, previous: dict | None) -> None:
         widget["targets"] = _targets(data.get("targets"))
     else:
         widget["targets"] = list(previous["targets"])
+
+
+def _build_titled(widget: dict, data: dict, previous: dict | None) -> None:
+    widget["title"] = _optional_text(data, previous, "title", 48)
 
 
 def _build_theme_card(widget: dict, data: dict, previous: dict | None) -> None:
@@ -800,6 +907,23 @@ def _iso_datetime(data: dict, previous: dict | None, field: str) -> str:
     if len(cleaned) > 40:
         raise WidgetError(f"{field} is too long")
     return cleaned
+
+
+def _calendar_url(data: dict, previous: dict | None) -> str:
+    """Calendar feeds may be http(s) or a same-origin /media/*.ics path."""
+    if "url" not in data:
+        if previous is None:
+            raise WidgetError("url is required")
+        return previous["url"]
+    value = data["url"]
+    if not isinstance(value, str):
+        raise WidgetError("url must be a URL")
+    cleaned = value.strip()
+    if cleaned.startswith("/media/") and cleaned.endswith(".ics") and ".." not in cleaned and "\\" not in cleaned:
+        if len(cleaned) > 500 or _has_control(cleaned):
+            raise WidgetError("url has unsupported characters")
+        return cleaned
+    return _http_url({"url": cleaned}, None, "url")
 
 
 def _http_url(data: dict, previous: dict | None, field: str) -> str:
