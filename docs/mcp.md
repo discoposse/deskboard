@@ -6,7 +6,9 @@
 
 | Tool | What it does |
 | --- | --- |
-| `post_status(text, source?, widget="botstatus")` | Adds one plain-text line to a list tile through `POST /api/widgets/{id}/post`. |
+| `post_status(text, source?, widget="botstatus", state?)` | Adds one plain-text line to a list tile through `POST /api/widgets/{id}/post`, and records the bot on the fleet. Optional `state` is `needs_you`, `error`, `working`, `done`, or `idle`. If the default `botstatus` tile is missing, the post still updates the fleet. |
+| `set_grokky(face?, line?, clear?)` | Pushes an explicit Grokky face and speech line, or clears the override with `clear: true`. |
+| `read_fleet()` | Returns each bot's latest line, waiting items, and the Grokky face. |
 | `post_flash(title, body, source?, level?, duration?)` | Shows one full-screen notice through `POST /api/flash`. It closes itself. |
 | `list_tiles()` | Lists tiles with `id`, `type`, `title`, `enabled`, and `managed_by`. |
 | `read_tile(id)` | Returns one tile's stored fields. |
@@ -16,8 +18,9 @@ There are no tools that create, delete, move, resize, theme, or import tiles. Th
 
 ## Safety rules
 
-- Posts go only to enabled list tiles with `"managed_by": "bots"`. Anything else is refused with a message that says why. Set `DESKBOARD_ALLOW_ANY_LIST=1` to allow any enabled list tile, or `DESKBOARD_MANAGED_BY` to use another owner tag.
-- A missing or hidden tile is refused, and the server never creates one.
+- Posts go only to enabled list tiles with `"managed_by": "bots"`, or to the waiting, fleet, and Grokky tiles. Anything else is refused with a message that says why. Set `DESKBOARD_ALLOW_ANY_LIST=1` to allow any enabled list tile, or `DESKBOARD_MANAGED_BY` to use another owner tag.
+- If the default `botstatus` tile is missing, `post_status` still records the fleet. A missing tile named in `widget` is refused, and the server never creates one.
+- `set_grokky` can set `face` and `line`. `clear: true` returns Grokky to the face derived from fleet status.
 - Text is one plain line of at most 200 characters, and the source name is at most 24. Newlines, tabs, and other control characters are refused. The board trims each line to 80 characters.
 - A flash title is one line of at most 80 characters. The body is plain text of at most 400 characters and 6 lines. `duration` defaults to 30 seconds and is clamped to 5..120. An identical flash inside 60 seconds is not shown twice.
 - The server sends no secrets because it has none. Keep secrets, tokens, codes, and private mail out of what your assistant posts, since every device that can reach the board can read it.
@@ -108,7 +111,7 @@ Use an absolute path to the Python you want, such as a venv's `bin/python`, if `
 DESKBOARD_URL=http://<your-board-url>:8730 ~/apps/deskboard/.venv/bin/python ~/apps/deskboard/mcp/deskboard_mcp.py --http 8740
 ```
 
-This serves `http://127.0.0.1:8740/mcp` through the SDK with the same four tools. It binds loopback only and adds no CORS headers. Do not put it behind a public proxy. Stdio is the main path, and most clients should use it.
+This serves `http://127.0.0.1:8740/mcp` through the SDK with the same tools. It binds loopback only and adds no CORS headers. Do not put it behind a public proxy. Stdio is the main path, and most clients should use it.
 
 ## Try it by hand
 

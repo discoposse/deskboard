@@ -18,7 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-FRESH = ("widgets", "deskboard_config", "fetches", "serve", "tiles")
+FRESH = ("widgets", "deskboard_config", "fetches", "serve", "tiles", "fleet")
 
 
 class BotCase(unittest.TestCase):
@@ -29,6 +29,7 @@ class BotCase(unittest.TestCase):
         self.config_path = self.dir / "config.json"
         os.environ["DESKBOARD_WIDGETS"] = str(self.widgets_path)
         os.environ["DESKBOARD_CONFIG"] = str(self.config_path)
+        os.environ["DESKBOARD_FLEET"] = str(self.dir / "fleet.json")
         self.config_path.write_text(json.dumps({"timezone": "America/New_York"}), encoding="utf-8")
         for name in list(sys.modules):
             if name in FRESH:
@@ -41,7 +42,7 @@ class BotCase(unittest.TestCase):
 
     def tearDown(self):
         self.tmp.cleanup()
-        for key in ("DESKBOARD_WIDGETS", "DESKBOARD_CONFIG"):
+        for key in ("DESKBOARD_WIDGETS", "DESKBOARD_CONFIG", "DESKBOARD_FLEET"):
             os.environ.pop(key, None)
 
     def by_id(self, widget_id):

@@ -22,12 +22,18 @@ The server uses the Python standard library. The frontend uses plain HTML, CSS, 
 
 2. Open the [board](http://127.0.0.1:8730) or the [configurator](http://127.0.0.1:8730/?config).
 
-3. To try the demo, load the sample layout from a second terminal in the repo. This replaces the current layout.
+3. To try the demo, load the sample layout from a second terminal in the repo. This replaces the current layout. Then post a few sample bot lines so Needs you, Fleet, and Grokky have something to show.
 
    ```bash
    curl -fsS http://127.0.0.1:8730/api/widgets/import \
      -X PUT -H 'Content-Type: application/json' \
      --data-binary @examples/demo-board.json
+   curl -fsS http://127.0.0.1:8730/api/fleet \
+     -X POST -H 'Content-Type: application/json' \
+     -d '{"source":"Scout","text":"Draft needs a look","state":"needs_you"}'
+   curl -fsS http://127.0.0.1:8730/api/fleet \
+     -X POST -H 'Content-Type: application/json' \
+     -d '{"source":"Cue","text":"Recording in progress","state":"working"}'
    ```
 
 For an Ubuntu kiosk, run the installer from the checkout as the non-root desk user. It installs Cage and WebKitGTK, writes the systemd units, and starts the board on the attached display. See the [Ubuntu kiosk guide](docs/install-ubuntu.md).
@@ -70,9 +76,17 @@ SHOTS="$(mktemp -d)" bash scripts/run_overflow.sh
 
 ## See it in action
 
-The grid fits screens from 1024×600 to 4K, including portrait. Tiles can show notes, lists, metrics, Markdown, weather, countdowns, ICS calendars, GitHub stars, embeds, RSS, images, timers, URL status, world clocks, and theme art.
+The grid fits screens from 1024×600 to 4K, including portrait. The default layout puts what needs you first, then the next meetings, Grokky, the fleet pulse, and quieter ambient tiles. Other tiles can show notes, lists, metrics, Markdown, weather, countdowns, ICS calendars, GitHub stars, embeds, RSS, images, timers, URL status, world clocks, and theme art.
 
 ![Deskboard demo at 1920x1080](shots/board-demo-1920x1080.png)
+
+![Needs you layout with Grokky waiting](shots/board-grokky-needs-you-1920x1080.png)
+
+![Idle layout with Grokky quiet](shots/board-grokky-idle-1920x1080.png)
+
+![Paper theme, needs you](shots/board-grokky-needs-you-paper-1920x1080.png)
+
+![Paper theme, idle](shots/board-grokky-idle-paper-1920x1080.png)
 
 ![Tiling theme](shots/board-theme-tiling-1920x1080.png)
 
@@ -86,7 +100,7 @@ Watch the [higher quality video](docs/media/demo-configurator-board.mp4). Rebuil
 
 ### Edit tiles
 
-Open `/?config` to see a live preview at the size you pick. Drag a tile or its card in the list to move it. A dashed cell shows where it will land. Clock and Stats stay in place. Press Escape to cancel a drag. Drag an edge or corner to resize. A readout shows the span as it snaps between 1 and 2 rows or columns. The Edit panel has buttons for 1×1, 2×1, 1×2, and 2×2. Use the pointer to move tiles.
+Open `/?config` to see a live preview at the size you pick. Drag a tile or its card in the list to move it. A dashed cell shows where it will land. Stats stay in the footer. Press Escape to cancel a drag. Drag an edge or corner to resize. A readout shows the span as it snaps between 1 and 2 rows or columns. The Edit panel has buttons for 1×1, 2×1, 1×2, and 2×2. Use the pointer to move tiles.
 
 Drop files onto the configurator to make tiles. Press Ctrl+Z or Cmd+Z to undo the last local edit. Press **Apply to board** to send the layout with `PUT /api/widgets/import`. Theme changes save at once.
 
@@ -98,32 +112,28 @@ In a tile's Edit panel, set **Managed by** to None, bots, calendar, tasks, or Cu
 
 Load the sample layout in [Setup](#setup) first. These four calls match the four edits in the demo.
 
-1. Move Today ahead of World clocks.
+1. Move Next ahead of Grokky.
 
    ```bash
    curl -fsS http://127.0.0.1:8730/api/widgets/order \
      -X PUT -H 'Content-Type: application/json' \
-     -d '{"ids":["clock","stats","today","world","focus","metric1","themeart"]}'
+     -d '{"ids":["waiting","grokky","next","clock","fleet","weather","stars","stats"]}'
    ```
 
-2. Add Sydney to World clocks. In the configurator, enter `Sydney|Australia/Sydney` on a new line in Cities. The API takes the full city list.
+2. Point Next at another calendar. The sample board reads `/media/sample-meetings.ics`. A calendar URL can also be an http or https ICS feed.
 
    ```bash
-   curl -fsS http://127.0.0.1:8730/api/widgets/world \
+   curl -fsS http://127.0.0.1:8730/api/widgets/next \
      -X PATCH -H 'Content-Type: application/json' \
-     -d '{"cities":[
-           {"label":"New York","zone":"America/New_York"},
-           {"label":"London","zone":"Europe/London"},
-           {"label":"Tokyo","zone":"Asia/Tokyo"},
-           {"label":"Sydney","zone":"Australia/Sydney"}]}'
+     -d '{"url":"https://example.com/calendar.ics","limit":2}'
    ```
 
-3. Replace the Today list and make it two rows tall. In the configurator, enter one item per line and pick 1×2. Both `col_span` and `row_span` take `1` or `2`.
+3. Make Fleet two rows tall so more bot lines stay on screen. Both `col_span` and `row_span` take `1` or `2`.
 
    ```bash
-   curl -fsS http://127.0.0.1:8730/api/widgets/today \
+   curl -fsS http://127.0.0.1:8730/api/widgets/fleet \
      -X PATCH -H 'Content-Type: application/json' \
-     -d '{"items":["Record the demo GIF","Tag v1.0","Water the plants"],"row_span":2}'
+     -d '{"row_span":2}'
    ```
 
 4. Switch to Nord. To list all theme IDs, use `GET /api/themes`. See the [API reference](docs/api.md) for more routes.
@@ -149,13 +159,15 @@ The server scans the tile folders at start. To scan again, run `scripts/reload.s
 
 ## Let bots post
 
-With the demo layout loaded, edit the Today list, set **Managed by** to bots, and press **Apply to board**. A script or assistant can then post a line.
+With the demo layout loaded, a script or assistant can post a fleet line.
 
 ```bash
-scripts/post.sh today Backup "Nightly backup finished"
+curl -fsS http://127.0.0.1:8730/api/fleet \
+  -X POST -H 'Content-Type: application/json' \
+  -d '{"source":"Backup","text":"Nightly backup finished","state":"done"}'
 ```
 
-The [bot setup guide](docs/bots.md#how-to-get-your-bot-to-update-your-deskboard) has the curl call and a prompt you can paste into an assistant. The [MCP server](docs/mcp.md) lets assistants post status lines, send flashes, and read tiles.
+The [bot setup guide](docs/bots.md#how-to-get-your-bot-to-update-your-deskboard) has the curl call and a prompt you can paste into an assistant. The [MCP server](docs/mcp.md) lets assistants post status lines, set Grokky, send flashes, and read tiles. A tap on a Needs you row acknowledges it. A tap on Grokky highlights those rows.
 
 ## Flash a message
 

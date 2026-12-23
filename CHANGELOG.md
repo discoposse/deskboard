@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Default layout now leads with Needs you, then Next meetings, Grokky, Fleet, and quieter clock, weather, and stars tiles. Clock sits in the grid instead of a hero row.
+- Needs you, Fleet, and Grokky are built-in tile types. Bot posts keep each bot's latest line. Optional `state` on a post is `needs_you`, `error`, `working`, `done`, or `idle`. A tap acknowledges a waiting row. A meeting a few minutes out can flash a warning.
+- Grokky is an SVG desk face that follows fleet status, blinks, and bounces on a state change. `POST /api/grokky` and the MCP tool `set_grokky` can push a face and line. `read_fleet` returns the board's bot table.
 - The Managed by control sits at the top of every tile in the configurator. The choices are None, bots, calendar, tasks, and a custom name. The README describes preview drag, corner and edge resize, the owner tag, and locked text.
 
 - Flash messages. `POST /api/flash` shows a large notice that eases in, fills most of the screen, and closes itself. The default time is 30 seconds, clamped from 5 to 120. The board plays one at a time, drops expired notices, and ignores an identical repeat inside a minute. `scripts/flash.sh` and the MCP tool `post_flash` send one. Nothing is written to disk.

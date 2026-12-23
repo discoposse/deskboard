@@ -1,6 +1,6 @@
 # Widget reference
 
-Widget cap defaults to 16 and is configurable as `max_widgets`. Singletons: one `clock`, one `stats`, one `worldclocks`.
+Widget cap defaults to 16 and is configurable as `max_widgets`. Singletons: one `clock`, one `stats`, one `worldclocks`, one `waiting`, one `fleet`, one `grokky`.
 
 | Type | Role |
 |---|---|
@@ -21,10 +21,13 @@ Widget cap defaults to 16 and is configurable as `max_widgets`. Singletons: one 
 | `timer` | `minutes` 1 to 180. `mode`: `pomodoro` or `countdown`. |
 | `status` | `targets`: `[{label, url}]` pinged server-side. |
 | `theme_card` | Preset image from the active theme. `image` id, optional `caption`. |
+| `waiting` | Needs you. Shows unacked bot lines in the needs you state, with the bot name, the ask, and how long it has waited. A tap acknowledges a row. |
+| `fleet` | Latest line from every bot, with relative time. Errors and bots quiet for a day stay visible. Done lines fade over a few hours. |
+| `grokky` | Desk face drawn in SVG. Follows fleet status unless `set_grokky` pushes a face and line. A tap highlights Needs you. |
 
 More tile types come from folders under `tiles/`. `GET /api/tiles` lists them and [tiles.md](tiles.md) covers how to add one.
 
-The clock, calendar, and bot post stamps use the board's resolved timezone. World clocks keep the IANA zone set on each city.
+The clock, calendar, and bot post stamps use the board's resolved timezone. World clocks keep the IANA zone set on each city. A calendar `url` may be an http or https ICS feed, or a `/media/*.ics` path on this board.
 
 Spans: set `col_span` and `row_span` to `1` or `2` so a tile covers more grid cells.
 
